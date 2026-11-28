@@ -15,7 +15,7 @@ import type { JwtPayload } from '../auth/auth.guard.js';
 import { UsersService } from '../users/users.service.js';
 import { ChatService } from './chat.service.js';
 
-const sendSchema = z.object({ matchId: z.uuid(), content: z.string().min(1).max(2000) });
+const sendSchema = z.object({ matchId: z.uuid(), content: z.string().trim().min(1).max(2000) });
 const matchIdSchema = z.object({ matchId: z.uuid() });
 
 /** Mỗi user join vào room "user:<id>" để nhận sự kiện realtime trên mọi thiết bị. */

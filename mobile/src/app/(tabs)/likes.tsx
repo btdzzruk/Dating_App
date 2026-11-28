@@ -6,7 +6,7 @@ import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppHeader, Banner, CountBadge, IconButton, Pill } from '@/components/ui';
 import { C, R, S } from '@/constants/theme';
-import { api, type LikeItem, type SwipeResult } from '@/lib/api';
+import { api, photoUrl, type LikeItem, type SwipeResult } from '@/lib/api';
 import { distanceLabel } from '@/lib/format';
 
 export default function LikesScreen() {
@@ -30,7 +30,7 @@ export default function LikesScreen() {
     setLikes((cur) => cur.filter((l) => l.id !== item.id));
     const res = await api<SwipeResult>('/swipes', { method: 'POST', body: { targetId: item.id, type: 'like' } });
     if (res.matched && res.matchId) {
-      router.push({ pathname: '/chat/[id]', params: { id: res.matchId, name: item.name, photo: item.photos[0] ?? '' } });
+      router.push({ pathname: '/chat/[id]', params: { id: res.matchId, userId: item.id, name: item.name, photo: item.photos[0] ?? '' } });
     }
   }
 
@@ -63,7 +63,7 @@ export default function LikesScreen() {
         renderItem={({ item }) => (
           // TODO: chạm vào thẻ → mở màn chi tiết hồ sơ (GET /users/:id)
           <Pressable style={styles.card}>
-            <Image source={item.photos[0]} style={StyleSheet.absoluteFill} contentFit="cover" />
+            <Image source={photoUrl(item.photos[0])} style={StyleSheet.absoluteFill} contentFit="cover" />
             {item.is_new && (
               <View style={styles.newTag}>
                 <Text style={styles.newTagText}>Mới</Text>

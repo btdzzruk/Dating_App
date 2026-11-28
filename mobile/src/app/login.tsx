@@ -1,4 +1,4 @@
-import { Redirect, router } from 'expo-router';
+import { Link, Redirect, router } from 'expo-router';
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -84,6 +84,17 @@ export default function LoginScreen() {
           </>
         )}
         {error && <Text style={styles.error}>{error}</Text>}
+        <Text style={styles.legal}>
+          Bằng việc tiếp tục, bạn đồng ý với{' '}
+          <Link href="/legal/terms" style={styles.legalLink}>
+            Điều khoản sử dụng
+          </Link>{' '}
+          và{' '}
+          <Link href="/legal/privacy" style={styles.legalLink}>
+            Chính sách quyền riêng tư
+          </Link>
+          .
+        </Text>
         {__DEV__ && <Text style={styles.hint}>Dev: tài khoản demo 0900000000, OTP luôn là 123456</Text>}
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -107,5 +118,7 @@ const styles = StyleSheet.create({
   },
   link: { color: C.primary, textAlign: 'center', marginTop: S.sm },
   error: { color: C.primaryDark, textAlign: 'center' },
+  legal: { fontSize: 12, color: C.textMuted, textAlign: 'center', lineHeight: 18, marginTop: S.sm },
+  legalLink: { color: C.primary, fontWeight: '600' },
   hint: { color: C.textMuted, fontSize: 12, textAlign: 'center', marginTop: S.xl },
 });

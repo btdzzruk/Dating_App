@@ -6,7 +6,7 @@ import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'rea
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppHeader, Avatar, IconButton, PrimaryButton } from '@/components/ui';
 import { C, R, S } from '@/constants/theme';
-import { api, INTENT_LABEL, type DiscoverCard, type Profile, type SwipeResult } from '@/lib/api';
+import { api, INTENT_LABEL, photoUrl, type DiscoverCard, type Profile, type SwipeResult } from '@/lib/api';
 import { distanceLabel } from '@/lib/format';
 
 export default function DiscoverScreen() {
@@ -64,7 +64,7 @@ export default function DiscoverScreen() {
           <Pressable
             style={styles.card}
             onPress={() => setPhotoIdx((i) => (card.photos.length ? (i + 1) % card.photos.length : 0))}>
-            <Image source={card.photos[photoIdx]} style={StyleSheet.absoluteFill} contentFit="cover" />
+            <Image source={photoUrl(card.photos[photoIdx])} style={StyleSheet.absoluteFill} contentFit="cover" />
 
             {/* Thanh tiến trình ảnh */}
             <View style={styles.progressRow}>
@@ -130,7 +130,7 @@ export default function DiscoverScreen() {
               onPress={() => {
                 const m = match!;
                 setMatch(null);
-                router.push({ pathname: '/chat/[id]', params: { id: m.matchId, name: m.user.name, photo: m.user.photos[0] ?? '' } });
+                router.push({ pathname: '/chat/[id]', params: { id: m.matchId, userId: m.user.id, name: m.user.name, photo: m.user.photos[0] ?? '' } });
               }}
             />
             <Text style={styles.reload} onPress={() => setMatch(null)}>

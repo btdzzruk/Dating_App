@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
 import { compatibilityScore } from './compatibility.js';
+import { MAX_PHOTOS, removePhoto, savePhoto } from './photo-storage.js';
 
 /** Người dùng được coi là "Đang hoạt động" nếu có hoạt động trong khoảng thời gian này. */
 export const ONLINE_WINDOW = `interval '10 minutes'`;
@@ -23,7 +24,8 @@ export interface UpdateProfile {
   city?: string;
   intent?: 'serious' | 'casual' | 'friends' | 'unsure';
   interests?: string[];
-  photos?: string[];
+  hidden?: boolean;
+  acceptTerms?: boolean;
 }
 
 interface Candidate {
@@ -40,7 +42,10 @@ export class UsersService {
 
   async getMe(userId: string) {
     const me = await this.db.one(
-      `SELECT ${PUBLIC_PROFILE_COLUMNS}, u.phone, u.birthdate, u.gender,
+      `SELECT ${PUBLIC_PROFILE_COLUMNS}, u.phone, to_char(u.birthdate, 'YYYY-MM-DD') AS birthdate, u.gender,
+              u.hidden, u.terms_accepted_at,
+              COALESCE((SELECT json_agg(json_build_object('id', p.id, 'url', p.url) ORDER BY p.position)
+                        FROM photos p WHERE p.user_id = u.id), '[]') AS photo_items,
               row_to_json(pr) AS preferences
        FROM users u LEFT JOIN preferences pr ON pr.user_id = u.id
        WHERE u.id = $1`,
@@ -51,7 +56,7 @@ export class UsersService {
   }
 
   async updateMe(userId: string, data: UpdateProfile) {
-    const { interests, photos, ...fields } = data;
+    const { interests, acceptTerms, ...fields } = data;
     await this.db.tx(async (c) => {
       const keys = Object.keys(fields) as (keyof typeof fields)[];
       if (keys.length) {
@@ -66,12 +71,11 @@ export class UsersService {
           [userId, interests],
         );
       }
-      if (photos) {
-        // TODO: upload ảnh lên S3/R2 bằng presigned URL, ở đây chỉ nhận URL
-        await c.query(`DELETE FROM photos WHERE user_id = $1`, [userId]);
-        for (const [i, url] of photos.entries()) {
-          await c.query(`INSERT INTO photos (user_id, url, position) VALUES ($1, $2, $3)`, [userId, url, i]);
-        }
+      if (acceptTerms) {
+        await c.query(
+          `UPDATE users SET terms_accepted_at = COALESCE(terms_accepted_at, now()) WHERE id = $1`,
+          [userId],
+        );
       }
       await c.query(
         `INSERT INTO preferences (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`,
@@ -143,6 +147,7 @@ export class UsersService {
        FROM users u, me
        WHERE u.id <> me.id
          AND u.name IS NOT NULL
+         AND NOT u.hidden
          AND (me.show_gender IS NULL OR u.gender = ANY(me.show_gender))
          AND date_part('year', age(u.birthdate)) BETWEEN me.age_min AND me.age_max
          AND (me.location IS NULL OR u.location IS NULL OR ST_DWithin(u.location, me.location, me.max_km * 1000))
@@ -167,16 +172,97 @@ export class UsersService {
     }));
   }
 
+  // ---------- Ảnh ----------
+
+  async addPhoto(userId: string, buffer: Buffer, mime: string) {
+    const count = await this.db.one<{ n: number }>(`SELECT count(*)::int AS n FROM photos WHERE user_id = $1`, [userId]);
+    if (count!.n >= MAX_PHOTOS) throw new BadRequestException(`Tối đa ${MAX_PHOTOS} ảnh`);
+    const url = await savePhoto(buffer, mime);
+    await this.db.query(
+      `INSERT INTO photos (user_id, url, position)
+       VALUES ($1, $2, (SELECT COALESCE(max(position) + 1, 0) FROM photos WHERE user_id = $1))`,
+      [userId, url],
+    );
+    return this.getMe(userId);
+  }
+
+  async deletePhoto(userId: string, photoId: string) {
+    const photo = await this.db.one<{ url: string }>(
+      `DELETE FROM photos WHERE id = $1 AND user_id = $2 RETURNING url`,
+      [photoId, userId],
+    );
+    if (!photo) throw new NotFoundException('Không tìm thấy ảnh');
+    await this.renumberPhotos(userId);
+    await removePhoto(photo.url);
+    return this.getMe(userId);
+  }
+
+  /** Đặt ảnh làm ảnh đại diện (vị trí 0), các ảnh khác giữ thứ tự. */
+  async makePrimaryPhoto(userId: string, photoId: string) {
+    const updated = await this.db.query(
+      `UPDATE photos SET position = -1 WHERE id = $1 AND user_id = $2 RETURNING id`,
+      [photoId, userId],
+    );
+    if (!updated.length) throw new NotFoundException('Không tìm thấy ảnh');
+    await this.renumberPhotos(userId);
+    return this.getMe(userId);
+  }
+
+  private async renumberPhotos(userId: string) {
+    await this.db.query(
+      `UPDATE photos p SET position = r.pos
+       FROM (SELECT id, (row_number() OVER (ORDER BY position, created_at) - 1)::smallint AS pos
+             FROM photos WHERE user_id = $1) r
+       WHERE p.id = r.id`,
+      [userId],
+    );
+  }
+
+  // ---------- Tài khoản ----------
+
+  /** Xoá vĩnh viễn tài khoản và mọi dữ liệu liên quan (match, tin nhắn, ảnh... qua ON DELETE CASCADE). */
+  async deleteAccount(userId: string) {
+    const photos = await this.db.query<{ url: string }>(`SELECT url FROM photos WHERE user_id = $1`, [userId]);
+    const others = await this.db.query<{ other_id: string; match_id: string }>(
+      `SELECT CASE WHEN user_a = $1 THEN user_b ELSE user_a END AS other_id, id AS match_id
+       FROM matches WHERE (user_a = $1 OR user_b = $1) AND unmatched_at IS NULL`,
+      [userId],
+    );
+    await this.db.query(`DELETE FROM users WHERE id = $1`, [userId]);
+    await Promise.all(photos.map((p) => removePhoto(p.url)));
+    return others;
+  }
+
+  // ---------- Chặn / báo cáo ----------
+
+  listBlocked(userId: string) {
+    return this.db.query(
+      `SELECT u.id, u.name,
+              (SELECT p.url FROM photos p WHERE p.user_id = u.id ORDER BY p.position LIMIT 1) AS photo,
+              b.created_at AS blocked_at
+       FROM blocks b JOIN users u ON u.id = b.to_id
+       WHERE b.from_id = $1 ORDER BY b.created_at DESC`,
+      [userId],
+    );
+  }
+
+  async unblock(userId: string, targetId: string) {
+    await this.db.query(`DELETE FROM blocks WHERE from_id = $1 AND to_id = $2`, [userId, targetId]);
+    return { ok: true };
+  }
+
   async block(userId: string, targetId: string) {
-    await this.db.tx(async (c) => {
+    // Trả về id match vừa bị huỷ (nếu có) để báo realtime cho người kia
+    return this.db.tx(async (c) => {
       await c.query(`INSERT INTO blocks (from_id, to_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [userId, targetId]);
-      await c.query(
+      const res = await c.query<{ id: string }>(
         `UPDATE matches SET unmatched_at = now()
-         WHERE user_a = LEAST($1::uuid, $2::uuid) AND user_b = GREATEST($1::uuid, $2::uuid) AND unmatched_at IS NULL`,
+         WHERE user_a = LEAST($1::uuid, $2::uuid) AND user_b = GREATEST($1::uuid, $2::uuid) AND unmatched_at IS NULL
+         RETURNING id`,
         [userId, targetId],
       );
+      return { matchId: res.rows[0]?.id ?? null };
     });
-    return { ok: true };
   }
 
   async report(userId: string, targetId: string, reason: string) {

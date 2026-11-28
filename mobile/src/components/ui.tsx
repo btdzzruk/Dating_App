@@ -1,8 +1,10 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Image } from 'expo-image';
+import { router } from 'expo-router';
 import type { ComponentProps, ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { C, R, S } from '@/constants/theme';
+import { photoUrl } from '@/lib/api';
 
 export type IconName = ComponentProps<typeof Feather>['name'];
 
@@ -56,7 +58,7 @@ export function Avatar({
   return (
     <View style={{ width: size, height: size }}>
       <Image
-        source={uri}
+        source={photoUrl(uri)}
         style={[
           { width: size, height: size, borderRadius: size / 2, backgroundColor: C.primarySoft },
           ring && { borderWidth: 2, borderColor: C.primary },
@@ -166,4 +168,55 @@ const styles = StyleSheet.create({
   bannerText: { fontSize: 12, color: C.text },
   primaryBtn: { backgroundColor: C.primary, borderRadius: R.md, paddingVertical: 14, alignItems: 'center' },
   primaryBtnText: { color: C.white, fontWeight: '700', fontSize: 16 },
+});
+
+/** Header cho màn hình con: nút quay lại + tiêu đề. */
+export function ScreenHeader({ title, right }: { title: string; right?: ReactNode }) {
+  return (
+    <View style={x.screenHeader}>
+      <Pressable onPress={() => router.back()} hitSlop={10} style={{ width: 60 }}>
+        <Feather name="chevron-left" size={26} color={C.text} />
+      </Pressable>
+      <Text style={x.screenTitle} numberOfLines={1}>
+        {title}
+      </Text>
+      <View style={{ width: 60, alignItems: 'flex-end' }}>{right}</View>
+    </View>
+  );
+}
+
+/** Ô vuông chọn / bỏ chọn có nhãn. */
+export function Checkbox({ checked, onPress, children }: { checked: boolean; onPress: () => void; children: ReactNode }) {
+  return (
+    <Pressable onPress={onPress} style={x.checkRow} hitSlop={6}>
+      <View style={[x.checkBox, checked && x.checkBoxOn]}>
+        {checked && <Feather name="check" size={14} color={C.white} />}
+      </View>
+      <View style={{ flex: 1 }}>{children}</View>
+    </Pressable>
+  );
+}
+
+const x = StyleSheet.create({
+  screenHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: S.md,
+    paddingVertical: S.sm,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: C.border,
+  },
+  screenTitle: { flex: 1, textAlign: 'center', fontSize: 17, fontWeight: '600', color: C.text },
+  checkRow: { flexDirection: 'row', alignItems: 'flex-start', gap: S.sm },
+  checkBox: {
+    width: 22,
+    height: 22,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: C.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  checkBoxOn: { backgroundColor: C.primary },
 });

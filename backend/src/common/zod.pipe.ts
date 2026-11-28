@@ -8,7 +8,13 @@ export class ZodPipe<T> implements PipeTransform<unknown, T> {
   transform(value: unknown): T {
     const result = this.schema.safeParse(value);
     if (!result.success) {
-      throw new BadRequestException(result.error.issues);
+      const first = result.error.issues[0];
+      const field = first?.path.join('.');
+      throw new BadRequestException({
+        statusCode: 400,
+        message: field ? `${field}: ${first.message}` : (first?.message ?? 'Dữ liệu không hợp lệ'),
+        issues: result.error.issues,
+      });
     }
     return result.data;
   }

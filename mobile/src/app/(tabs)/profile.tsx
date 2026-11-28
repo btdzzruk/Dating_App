@@ -1,7 +1,7 @@
 import Feather from '@expo/vector-icons/Feather';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppHeader, Avatar, type IconName } from '@/components/ui';
 import { C, R, S } from '@/constants/theme';
@@ -25,7 +25,13 @@ export default function ProfileScreen() {
       <AppHeader city={me?.city} />
       <ScrollView contentContainerStyle={{ padding: S.lg, gap: S.lg }}>
         <View style={styles.hero}>
-          <Avatar uri={me?.photos[0]} size={96} ring />
+          <Pressable onPress={() => router.push('/edit-profile')}>
+            <Avatar uri={me?.photos[0]} size={96} ring />
+            <View style={styles.editBadge}>
+              <Feather name={me?.photos.length ? 'edit-2' : 'camera'} size={14} color={C.white} />
+            </View>
+          </Pressable>
+          {me && !me.photos.length && <Text style={styles.noPhoto}>Thêm ảnh để được chú ý nhiều hơn</Text>}
           <View style={styles.nameRow}>
             <Text style={styles.name}>
               {me?.name}
@@ -41,13 +47,17 @@ export default function ProfileScreen() {
           </View>
         </View>
 
-        {/* TODO: nối từng mục với màn hình tương ứng */}
         <View style={styles.menu}>
-          <MenuItem icon="edit-2" label="Chỉnh sửa hồ sơ" />
-          <MenuItem icon="image" label="Ảnh của tôi" />
-          <MenuItem icon="sliders" label="Cài đặt khám phá" />
-          <MenuItem icon="shield" label="Xác minh tài khoản" />
-          <MenuItem icon="lock" label="Quyền riêng tư & an toàn" />
+          <MenuItem icon="edit-2" label="Chỉnh sửa hồ sơ & ảnh" onPress={() => router.push('/edit-profile')} />
+          <MenuItem icon="sliders" label="Cài đặt" onPress={() => router.push('/settings')} />
+          <MenuItem icon="shield" label="An toàn & danh sách chặn" onPress={() => router.push('/safety')} />
+          <MenuItem
+            icon="check-circle"
+            label="Xác minh tài khoản"
+            onPress={() => Alert.alert('Sắp ra mắt', 'Tính năng xác minh bằng ảnh selfie đang được phát triển.')}
+          />
+          <MenuItem icon="file-text" label="Điều khoản sử dụng" onPress={() => router.push('/legal/terms')} />
+          <MenuItem icon="lock" label="Chính sách quyền riêng tư" onPress={() => router.push('/legal/privacy')} />
           <MenuItem icon="log-out" label="Đăng xuất" onPress={signOut} danger />
         </View>
       </ScrollView>
@@ -75,6 +85,20 @@ function MenuItem({ icon, label, onPress, danger }: { icon: IconName; label: str
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: C.bg },
+  editBadge: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: C.primary,
+    borderWidth: 2,
+    borderColor: C.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  noPhoto: { fontSize: 12, color: C.primary },
   hero: { alignItems: 'center', gap: S.sm, backgroundColor: C.card, borderRadius: R.lg, padding: S.xl },
   nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: S.sm },
   name: { fontSize: 22, fontWeight: '700', color: C.text },

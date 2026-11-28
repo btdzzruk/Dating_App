@@ -11,7 +11,7 @@ import { timeAgo } from '@/lib/format';
 import { getSocket } from '@/lib/socket';
 
 function openChat(m: MatchItem) {
-  router.push({ pathname: '/chat/[id]', params: { id: m.match_id, name: m.user.name, photo: m.user.photos[0] ?? '' } });
+  router.push({ pathname: '/chat/[id]', params: { id: m.match_id, userId: m.user.id, name: m.user.name, photo: m.user.photos[0] ?? '' } });
 }
 
 export default function ChatsScreen() {

@@ -46,11 +46,17 @@ Muốn thử chat realtime 2 phía: đăng nhập tài khoản thứ hai (vd `09
 |---|---|---|
 | POST | `/auth/otp/request` | `{ phone }` gửi OTP |
 | POST | `/auth/otp/verify` | `{ phone, code }` → `{ accessToken, userId, needsOnboarding }` |
-| GET / PATCH | `/users/me` | Hồ sơ của tôi |
+| GET / PATCH | `/users/me` | Hồ sơ của tôi (PATCH nhận thêm `hidden`, `acceptTerms: true`) |
+| DELETE | `/users/me` | Xoá vĩnh viễn tài khoản + ảnh |
+| POST | `/users/me/photos` | Upload ảnh (multipart, field `photo`, ≤ 8MB, tối đa 6) |
+| DELETE | `/users/me/photos/:photoId` | Xoá ảnh |
+| POST | `/users/me/photos/:photoId/primary` | Đặt ảnh đại diện |
+| GET | `/users/me/blocks` | Danh sách đã chặn |
 | PUT | `/users/me/preferences` | Bộ lọc khám phá |
 | PUT | `/users/me/location` | `{ lat, lng }` |
 | GET | `/users/:id` | Hồ sơ công khai |
-| POST | `/users/:id/block`, `/users/:id/report` | Chặn / báo cáo |
+| POST / DELETE | `/users/:id/block` | Chặn / bỏ chặn |
+| POST | `/users/:id/report` | `{ reason }` báo cáo |
 | GET | `/discover` | Thẻ Khám phá (kèm `% đồng điệu`, khoảng cách) |
 | POST | `/swipes` | `{ targetId, type: like\|pass\|super }` → `{ matched, matchId }` |
 | GET | `/likes?sort=nearby\|recent` | Ai đã thích tôi |
@@ -70,9 +76,10 @@ Server đẩy `message:new`, `message:read`, `match:new`, `like:new`, `match:rem
 ## Việc tiếp theo (TODO trong code)
 
 - Gửi SMS OTP thật (eSMS / SpeedSMS / Firebase Auth)
-- Upload ảnh (expo-image-picker + S3/Cloudflare R2 presigned URL)
+- Ảnh đang lưu ở `backend/uploads/` (dev) → khi deploy chuyển sang S3/Cloudflare R2 (`backend/src/users/photo-storage.ts`)
+- Điều khoản & Chính sách (`mobile/src/constants/legal.ts`) là **bản nháp** — cần luật sư rà soát, điền email/pháp nhân thật
 - Lấy vị trí GPS (expo-location → `PUT /users/me/location`)
 - Push notification (expo-notifications / FCM) khi có tin nhắn, match mới lúc offline
-- Màn bộ lọc, chỉnh sửa hồ sơ, xem chi tiết hồ sơ, menu báo cáo/chặn trong chat
+- Xem chi tiết hồ sơ người khác, xác minh selfie
 - Vuốt thẻ bằng cử chỉ (react-native-gesture-handler + reanimated, đã cài sẵn)
 - Redis: lưu OTP, presence, Socket.IO adapter khi chạy nhiều instance

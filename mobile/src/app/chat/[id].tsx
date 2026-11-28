@@ -1,25 +1,48 @@
 import Feather from '@expo/vector-icons/Feather';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Avatar } from '@/components/ui';
 import { C, R, S } from '@/constants/theme';
-import { api, type Message } from '@/lib/api';
+import { api, ApiError, type Message } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { getSocket } from '@/lib/socket';
 
+const REPORT_REASONS = [
+  'Lừa đảo / xin tiền',
+  'Nội dung khiêu dâm',
+  'Quấy rối, xúc phạm',
+  'Hồ sơ giả / mạo danh',
+  'Chưa đủ 18 tuổi',
+  'Spam / quảng cáo',
+];
+
 export default function ChatScreen() {
-  const { id: matchId, name, photo } = useLocalSearchParams<{ id: string; name?: string; photo?: string }>();
+  const {
+    id: matchId,
+    userId: otherId,
+    name,
+    photo,
+  } = useLocalSearchParams<{ id: string; userId?: string; name?: string; photo?: string }>();
   const { session } = useAuth();
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState('');
   const listRef = useRef<FlatList<Message>>(null);
+  const closed = useRef(false);
+
+  const closeChat = useCallback((reason: string) => {
+    if (closed.current) return;
+    closed.current = true;
+    Alert.alert('Thông báo', reason, [{ text: 'OK', onPress: () => router.back() }]);
+  }, []);
 
   useEffect(() => {
     api<Message[]>(`/matches/${matchId}/messages`)
       .then(setMessages)
-      .catch(() => {});
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 403) closeChat('Cuộc trò chuyện này không còn khả dụng.');
+      });
     const s = getSocket();
     s?.emit('message:read', { matchId });
 
@@ -32,13 +55,20 @@ export default function ChatScreen() {
       if (e.matchId !== matchId) return;
       setMessages((cur) => cur.map((m) => (m.read_at ? m : { ...m, read_at: new Date().toISOString() })));
     };
+    const onRemoved = (e: { matchId: string }) => {
+      if (e.matchId === matchId) closeChat('Cuộc trò chuyện này đã kết thúc.');
+    };
     s?.on('message:new', onNew);
     s?.on('message:read', onRead);
+    s?.on('match:removed', onRemoved);
     return () => {
       s?.off('message:new', onNew);
       s?.off('message:read', onRead);
+      s?.off('match:removed', onRemoved);
     };
-  }, [matchId, session?.userId]);
+  }, [matchId, session?.userId, closeChat]);
+
+  const append = (m: Message) => setMessages((cur) => (cur.some((x) => x.id === m.id) ? cur : [...cur, m]));
 
   function send() {
     const content = text.trim();
@@ -46,15 +76,85 @@ export default function ChatScreen() {
     setText('');
     const s = getSocket();
     if (s?.connected) {
-      s.emit('message:send', { matchId, content }, (res: { message?: Message }) => {
-        if (res.message) setMessages((cur) => [...cur, res.message!]);
-      });
+      s.timeout(10000).emit(
+        'message:send',
+        { matchId, content },
+        (err: Error | null, res?: { message?: Message; error?: string }) => {
+          if (res?.message) return append(res.message);
+          setText(content);
+          Alert.alert(
+            'Chưa gửi được',
+            err ? 'Mất kết nối, thử lại nhé.' : 'Bạn không thể nhắn trong cuộc trò chuyện này nữa.',
+          );
+        },
+      );
     } else {
       // Không có socket → gửi qua REST
       api<Message>(`/matches/${matchId}/messages`, { method: 'POST', body: { content } })
-        .then((m) => setMessages((cur) => [...cur, m]))
-        .catch(() => setText(content));
+        .then(append)
+        .catch((e) => {
+          setText(content);
+          Alert.alert('Chưa gửi được', (e as Error).message);
+        });
     }
+  }
+
+  function block() {
+    api(`/users/${otherId}/block`, { method: 'POST' })
+      .then(() => router.back())
+      .catch((e) => Alert.alert('Lỗi', (e as Error).message));
+  }
+
+  function confirmBlock() {
+    Alert.alert(`Chặn ${name ?? ''}?`, 'Hai bạn sẽ không thấy nhau và không nhắn tin được nữa.', [
+      { text: 'Huỷ', style: 'cancel' },
+      { text: 'Chặn', style: 'destructive', onPress: block },
+    ]);
+  }
+
+  function report() {
+    Alert.alert(`Báo cáo ${name ?? ''}`, 'Báo cáo được giữ bí mật. Chọn lý do:', [
+      ...REPORT_REASONS.map((reason) => ({
+        text: reason,
+        onPress: () => {
+          api(`/users/${otherId}/report`, { method: 'POST', body: { reason } })
+            .then(() =>
+              Alert.alert('Đã gửi báo cáo', 'Cảm ơn bạn. Bạn có muốn chặn người này luôn không?', [
+                { text: 'Không', style: 'cancel' },
+                { text: 'Chặn', style: 'destructive', onPress: block },
+              ]),
+            )
+            .catch((e) => Alert.alert('Lỗi', (e as Error).message));
+        },
+      })),
+      { text: 'Huỷ', style: 'cancel' },
+    ]);
+  }
+
+  function unmatch() {
+    Alert.alert('Huỷ tương hợp?', 'Cuộc trò chuyện sẽ biến mất khỏi danh sách của cả hai.', [
+      { text: 'Không', style: 'cancel' },
+      {
+        text: 'Huỷ tương hợp',
+        style: 'destructive',
+        onPress: () => {
+          closed.current = true;
+          api(`/matches/${matchId}`, { method: 'DELETE' })
+            .then(() => router.back())
+            .catch((e) => Alert.alert('Lỗi', (e as Error).message));
+        },
+      },
+    ]);
+  }
+
+  function openMenu() {
+    if (!otherId) return;
+    Alert.alert(name ?? 'Tuỳ chọn', undefined, [
+      { text: 'Huỷ tương hợp', onPress: unmatch },
+      { text: 'Báo cáo', onPress: report },
+      { text: 'Chặn', style: 'destructive', onPress: confirmBlock },
+      { text: 'Đóng', style: 'cancel' },
+    ]);
   }
 
   const lastMine = [...messages].reverse().find((m) => m.sender_id === session?.userId);
@@ -67,8 +167,11 @@ export default function ChatScreen() {
         </Pressable>
         <Avatar uri={photo || undefined} size={40} />
         <Text style={styles.headerName}>{name}</Text>
-        {/* TODO: menu Báo cáo / Chặn / Huỷ tương hợp (POST /users/:id/report, /block, DELETE /matches/:id) */}
-        <Feather name="more-vertical" size={20} color={C.textMuted} style={{ marginLeft: 'auto' }} />
+        {otherId ? (
+          <Pressable onPress={openMenu} hitSlop={12} style={{ marginLeft: 'auto', padding: 4 }}>
+            <Feather name="more-vertical" size={20} color={C.textMuted} />
+          </Pressable>
+        ) : null}
       </View>
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -104,8 +207,9 @@ export default function ChatScreen() {
             onChangeText={setText}
             onSubmitEditing={send}
             returnKeyType="send"
+            maxLength={2000}
           />
-          <Pressable style={styles.sendBtn} onPress={send}>
+          <Pressable style={[styles.sendBtn, !text.trim() && { opacity: 0.5 }]} onPress={send} disabled={!text.trim()}>
             <Feather name="send" size={18} color={C.white} />
           </Pressable>
         </View>

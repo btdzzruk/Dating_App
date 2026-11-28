@@ -127,3 +127,53 @@ export const INTENT_LABEL: Record<string, string> = {
   friends: 'Kết bạn',
   unsure: 'Chưa rõ',
 };
+
+// ---------- Ảnh ----------
+
+/** Ảnh upload lên server có đường dẫn tương đối (/uploads/...), ảnh mẫu là URL đầy đủ. */
+export function photoUrl(url?: string | null): string | undefined {
+  if (!url) return undefined;
+  return url.startsWith('/') ? `${API_URL}${url}` : url;
+}
+
+/** Upload một ảnh (multipart), trả về hồ sơ mới. */
+export async function uploadPhoto(uri: string, mimeType = 'image/jpeg'): Promise<Me> {
+  const form = new FormData();
+  const ext = mimeType.split('/')[1] ?? 'jpg';
+  // React Native nhận object {uri, name, type} thay cho Blob
+  form.append('photo', { uri, name: `photo.${ext}`, type: mimeType } as unknown as Blob);
+  const res = await fetch(`${API_URL}/users/me/photos`, {
+    method: 'POST',
+    headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+    body: form,
+  });
+  if (res.status === 401) onUnauthorized?.();
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    const msg = res.status === 413 ? 'Ảnh quá lớn (tối đa 8MB)' : typeof data.message === 'string' ? data.message : `Lỗi ${res.status}`;
+    throw new ApiError(res.status, msg);
+  }
+  return res.json() as Promise<Me>;
+}
+
+export type Gender = 'male' | 'female' | 'other';
+
+export interface Me extends Profile {
+  phone: string;
+  birthdate: string | null;
+  gender: Gender | null;
+  hidden: boolean;
+  terms_accepted_at: string | null;
+  photo_items: { id: string; url: string }[];
+  preferences: { age_min: number; age_max: number; max_distance_km: number; show_gender: Gender[] | null } | null;
+}
+
+export interface BlockedUser {
+  id: string;
+  name: string | null;
+  photo: string | null;
+  blocked_at: string;
+}
+
+export const GENDER_LABEL: Record<Gender, string> = { male: 'Nam', female: 'Nữ', other: 'Khác' };
+export const INTERESTS = ['Cà phê', 'Du lịch', 'Âm nhạc', 'Đọc sách', 'Nấu ăn', 'Thể thao', 'Phim ảnh', 'Nhiếp ảnh', 'Yoga', 'Thú cưng'];

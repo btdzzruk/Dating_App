@@ -33,7 +33,14 @@
           "imageWidth": 76
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "mơ. cần truy cập thư viện ảnh để bạn chọn ảnh hồ sơ.",
+          "cameraPermission": "mơ. cần dùng camera để bạn chụp ảnh hồ sơ."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

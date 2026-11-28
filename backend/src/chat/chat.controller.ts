@@ -5,7 +5,7 @@ import { ZodPipe } from '../common/zod.pipe.js';
 import { ChatGateway } from './chat.gateway.js';
 import { ChatService } from './chat.service.js';
 
-const sendSchema = z.object({ content: z.string().min(1).max(2000) });
+const sendSchema = z.object({ content: z.string().trim().min(1).max(2000) });
 
 @Controller('matches')
 @UseGuards(AuthGuard)
