@@ -1,0 +1,28 @@
+# Tuỳ chọn: chạy Postgres/Redis local bằng Docker thay cho DB cloud.
+# DATABASE_URL=postgres://mo:mo_dev_password@localhost:5432/mo
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    container_name: mo-db
+    environment:
+      POSTGRES_USER: mo
+      POSTGRES_PASSWORD: mo_dev_password
+      POSTGRES_DB: mo
+    ports:
+      - "5432:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mo -d mo"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: mo-redis
+    ports:
+      - "6379:6379"
+
+volumes:
+  db_data:
