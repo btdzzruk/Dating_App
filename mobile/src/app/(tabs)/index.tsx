@@ -1,12 +1,13 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppHeader, Avatar, IconButton, PrimaryButton } from '@/components/ui';
 import { C, R, S } from '@/constants/theme';
 import { api, INTENT_LABEL, photoUrl, type DiscoverCard, type Profile, type SwipeResult } from '@/lib/api';
+import { swipeEvents } from '@/lib/events';
 import { distanceLabel } from '@/lib/format';
 
 export default function DiscoverScreen() {
@@ -27,6 +28,16 @@ export default function DiscoverScreen() {
     useCallback(() => {
       if (cards.length === 0) load();
     }, [cards.length, load]),
+  );
+
+  // Vuốt trong màn chi tiết hồ sơ → bỏ thẻ đó khỏi danh sách
+  useEffect(
+    () =>
+      swipeEvents.on((e) => {
+        setCards((cur) => cur.filter((c) => c.id !== e.userId));
+        setPhotoIdx(0);
+      }),
+    [],
   );
 
   const card = cards[0];
@@ -98,6 +109,12 @@ export default function DiscoverScreen() {
               <Text style={styles.meta}>
                 {[card.job, distanceLabel(card.distance_km)].filter(Boolean).join(' · ')}
               </Text>
+              <Pressable
+                style={styles.infoBtn}
+                hitSlop={10}
+                onPress={() => router.push({ pathname: '/user/[id]', params: { id: card.id } })}>
+                <Feather name="chevron-up" size={20} color={C.white} />
+              </Pressable>
               <View style={styles.tags}>
                 {[...card.interests.slice(0, 2), card.intent ? INTENT_LABEL[card.intent] : null]
                   .filter(Boolean)
@@ -169,6 +186,17 @@ function RoundButton({
 }
 
 const styles = StyleSheet.create({
+  infoBtn: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.25)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   container: { flex: 1, backgroundColor: C.bg },
   title: { fontSize: 24, fontWeight: '700', color: C.text, paddingHorizontal: S.lg, marginTop: S.lg, lineHeight: 30 },
   cardArea: { flex: 1, padding: S.lg, justifyContent: 'center' },

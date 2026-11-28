@@ -7,16 +7,8 @@ import { Avatar } from '@/components/ui';
 import { C, R, S } from '@/constants/theme';
 import { api, ApiError, type Message } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { confirmBlock as askBlock, report as askReport } from '@/lib/safety';
 import { getSocket } from '@/lib/socket';
-
-const REPORT_REASONS = [
-  'Lừa đảo / xin tiền',
-  'Nội dung khiêu dâm',
-  'Quấy rối, xúc phạm',
-  'Hồ sơ giả / mạo danh',
-  'Chưa đủ 18 tuổi',
-  'Spam / quảng cáo',
-];
 
 export default function ChatScreen() {
   const {
@@ -99,37 +91,10 @@ export default function ChatScreen() {
     }
   }
 
-  function block() {
-    api(`/users/${otherId}/block`, { method: 'POST' })
-      .then(() => router.back())
-      .catch((e) => Alert.alert('Lỗi', (e as Error).message));
-  }
-
-  function confirmBlock() {
-    Alert.alert(`Chặn ${name ?? ''}?`, 'Hai bạn sẽ không thấy nhau và không nhắn tin được nữa.', [
-      { text: 'Huỷ', style: 'cancel' },
-      { text: 'Chặn', style: 'destructive', onPress: block },
-    ]);
-  }
-
-  function report() {
-    Alert.alert(`Báo cáo ${name ?? ''}`, 'Báo cáo được giữ bí mật. Chọn lý do:', [
-      ...REPORT_REASONS.map((reason) => ({
-        text: reason,
-        onPress: () => {
-          api(`/users/${otherId}/report`, { method: 'POST', body: { reason } })
-            .then(() =>
-              Alert.alert('Đã gửi báo cáo', 'Cảm ơn bạn. Bạn có muốn chặn người này luôn không?', [
-                { text: 'Không', style: 'cancel' },
-                { text: 'Chặn', style: 'destructive', onPress: block },
-              ]),
-            )
-            .catch((e) => Alert.alert('Lỗi', (e as Error).message));
-        },
-      })),
-      { text: 'Huỷ', style: 'cancel' },
-    ]);
-  }
+  const leave = () => {
+    closed.current = true;
+    router.back();
+  };
 
   function unmatch() {
     Alert.alert('Huỷ tương hợp?', 'Cuộc trò chuyện sẽ biến mất khỏi danh sách của cả hai.', [
@@ -151,8 +116,8 @@ export default function ChatScreen() {
     if (!otherId) return;
     Alert.alert(name ?? 'Tuỳ chọn', undefined, [
       { text: 'Huỷ tương hợp', onPress: unmatch },
-      { text: 'Báo cáo', onPress: report },
-      { text: 'Chặn', style: 'destructive', onPress: confirmBlock },
+      { text: 'Báo cáo', onPress: () => askReport(otherId, name, leave) },
+      { text: 'Chặn', style: 'destructive', onPress: () => askBlock(otherId, name, leave) },
       { text: 'Đóng', style: 'cancel' },
     ]);
   }
@@ -165,8 +130,13 @@ export default function ChatScreen() {
         <Pressable onPress={() => router.back()} hitSlop={10}>
           <Feather name="chevron-left" size={26} color={C.text} />
         </Pressable>
-        <Avatar uri={photo || undefined} size={40} />
-        <Text style={styles.headerName}>{name}</Text>
+        <Pressable
+          style={styles.headerUser}
+          disabled={!otherId}
+          onPress={() => otherId && router.push({ pathname: '/user/[id]', params: { id: otherId } })}>
+          <Avatar uri={photo || undefined} size={40} />
+          <Text style={styles.headerName}>{name}</Text>
+        </Pressable>
         {otherId ? (
           <Pressable onPress={openMenu} hitSlop={12} style={{ marginLeft: 'auto', padding: 4 }}>
             <Feather name="more-vertical" size={20} color={C.textMuted} />
@@ -229,6 +199,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: C.border,
   },
+  headerUser: { flexDirection: 'row', alignItems: 'center', gap: S.md },
   headerName: { fontSize: 17, fontWeight: '600', color: C.text },
   bubble: { maxWidth: '78%', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18 },
   mine: { alignSelf: 'flex-end', backgroundColor: C.primary, borderBottomRightRadius: 4 },

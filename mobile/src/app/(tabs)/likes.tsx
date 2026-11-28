@@ -1,12 +1,13 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppHeader, Banner, CountBadge, IconButton, Pill } from '@/components/ui';
 import { C, R, S } from '@/constants/theme';
 import { api, photoUrl, type LikeItem, type SwipeResult } from '@/lib/api';
+import { swipeEvents } from '@/lib/events';
 import { distanceLabel } from '@/lib/format';
 
 export default function LikesScreen() {
@@ -23,6 +24,8 @@ export default function LikesScreen() {
       return () => void api('/likes/seen', { method: 'POST' }).catch(() => {});
     }, [sort]),
   );
+
+  useEffect(() => swipeEvents.on((e) => setLikes((cur) => cur.filter((l) => l.id !== e.userId))), []);
 
   const shown = useMemo(() => (filter === 'new' ? likes.filter((l) => l.is_new) : likes), [likes, filter]);
 
@@ -61,8 +64,7 @@ export default function LikesScreen() {
         contentContainerStyle={{ paddingHorizontal: S.lg, gap: S.md }}
         ListEmptyComponent={<Text style={styles.empty}>Chưa có lượt thích nào. Hãy hoàn thiện hồ sơ nhé!</Text>}
         renderItem={({ item }) => (
-          // TODO: chạm vào thẻ → mở màn chi tiết hồ sơ (GET /users/:id)
-          <Pressable style={styles.card}>
+          <Pressable style={styles.card} onPress={() => router.push({ pathname: '/user/[id]', params: { id: item.id } })}>
             <Image source={photoUrl(item.photos[0])} style={StyleSheet.absoluteFill} contentFit="cover" />
             {item.is_new && (
               <View style={styles.newTag}>

@@ -54,7 +54,9 @@ Muốn thử chat realtime 2 phía: đăng nhập tài khoản thứ hai (vd `09
 | GET | `/users/me/blocks` | Danh sách đã chặn |
 | PUT | `/users/me/preferences` | Bộ lọc khám phá |
 | PUT | `/users/me/location` | `{ lat, lng }` |
-| GET | `/users/:id` | Hồ sơ công khai |
+| GET | `/users/:id` | Hồ sơ chi tiết (+ `compatibility`, `my_swipe`, `liked_me`, `match_id`) |
+| GET | `/verification` | Trạng thái xác minh + tư thế gợi ý |
+| POST | `/verification` | Gửi selfie (multipart: `selfie`, `pose`) |
 | POST / DELETE | `/users/:id/block` | Chặn / bỏ chặn |
 | POST | `/users/:id/report` | `{ reason }` báo cáo |
 | GET | `/discover` | Thẻ Khám phá (kèm `% đồng điệu`, khoảng cách) |
@@ -71,7 +73,12 @@ Mọi route trừ `/auth/*` cần header `Authorization: Bearer <token>`.
 ### WebSocket (Socket.IO, cùng cổng 3000)
 
 Kết nối với `auth: { token }`. Client gửi `message:send {matchId, content}` (có ack), `message:read {matchId}`.
-Server đẩy `message:new`, `message:read`, `match:new`, `like:new`, `match:removed`.
+Server đẩy `message:new`, `message:read`, `match:new`, `like:new`, `match:removed`, `verification:updated`.
+
+## Duyệt xác minh selfie
+
+Mở **http://localhost:3000/admin** (hoặc `http://<IP-máy>:3000/admin` trên điện thoại). Đăng nhập: user `admin`, mật khẩu là dòng `ADMIN_PASSWORD` trong `backend/.env` (để trống = tắt trang admin).
+So khuôn mặt + tư thế trong selfie với ảnh hồ sơ → **Duyệt** (tích xanh) hoặc **Từ chối** kèm lý do. Selfie lưu ở `backend/private-uploads/` (không công khai) và bị xoá ngay sau khi duyệt.
 
 ## Việc tiếp theo (TODO trong code)
 
@@ -80,6 +87,6 @@ Server đẩy `message:new`, `message:read`, `match:new`, `like:new`, `match:rem
 - Điều khoản & Chính sách (`mobile/src/constants/legal.ts`) là **bản nháp** — cần luật sư rà soát, điền email/pháp nhân thật
 - Lấy vị trí GPS (expo-location → `PUT /users/me/location`)
 - Push notification (expo-notifications / FCM) khi có tin nhắn, match mới lúc offline
-- Xem chi tiết hồ sơ người khác, xác minh selfie
+- Xác minh selfie tự động bằng AI so khuôn mặt (AWS Rekognition / Azure Face) thay cho duyệt tay; huỷ tích xanh khi đổi ảnh hồ sơ
 - Vuốt thẻ bằng cử chỉ (react-native-gesture-handler + reanimated, đã cài sẵn)
 - Redis: lưu OTP, presence, Socket.IO adapter khi chạy nhiều instance

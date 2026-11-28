@@ -177,3 +177,47 @@ export interface BlockedUser {
 
 export const GENDER_LABEL: Record<Gender, string> = { male: 'Nam', female: 'Nữ', other: 'Khác' };
 export const INTERESTS = ['Cà phê', 'Du lịch', 'Âm nhạc', 'Đọc sách', 'Nấu ăn', 'Thể thao', 'Phim ảnh', 'Nhiếp ảnh', 'Yoga', 'Thú cưng'];
+
+export interface PublicProfile extends Profile {
+  compatibility: number;
+  my_swipe: 'like' | 'pass' | 'super' | null;
+  liked_me: boolean;
+  match_id: string | null;
+}
+
+export interface Pose {
+  id: string;
+  emoji: string;
+  text: string;
+}
+
+export interface VerificationState {
+  verified: boolean;
+  hasPhotos: boolean;
+  latest: {
+    id: string;
+    status: 'pending' | 'approved' | 'rejected';
+    rejectReason: string | null;
+    createdAt: string;
+    pose: Pose | null;
+  } | null;
+  nextPose: Pose;
+}
+
+/** Gửi selfie xác minh (multipart: selfie + pose). */
+export async function submitSelfie(uri: string, mimeType: string, poseId: string): Promise<VerificationState> {
+  const form = new FormData();
+  form.append('selfie', { uri, name: mimeType === 'image/png' ? 'selfie.png' : 'selfie.jpg', type: mimeType } as unknown as Blob);
+  form.append('pose', poseId);
+  const res = await fetch(`${API_URL}/verification`, {
+    method: 'POST',
+    headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+    body: form,
+  });
+  if (res.status === 401) onUnauthorized?.();
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new ApiError(res.status, typeof data.message === 'string' ? data.message : `Lỗi ${res.status}`);
+  }
+  return res.json() as Promise<VerificationState>;
+}

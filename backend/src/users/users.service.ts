@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
 import { compatibilityScore } from './compatibility.js';
-import { MAX_PHOTOS, removePhoto, savePhoto } from './photo-storage.js';
+import { MAX_PHOTOS, removePhoto, removePrivate, savePhoto } from './photo-storage.js';
 
 /** Người dùng được coi là "Đang hoạt động" nếu có hoạt động trong khoảng thời gian này. */
 export const ONLINE_WINDOW = `interval '10 minutes'`;
@@ -111,17 +111,41 @@ export class UsersService {
     await this.db.query(`UPDATE users SET last_active = now() WHERE id = $1`, [userId]);
   }
 
+  /** Hồ sơ chi tiết người khác + quan hệ với người xem (đã match chưa, mình đã vuốt chưa, họ có thích mình không). */
   async getPublicProfile(viewerId: string, userId: string) {
-    const profile = await this.db.one(
+    const profile = await this.db.one<Candidate & { my_swipe: string | null; liked_me: boolean; match_id: string | null }>(
       `SELECT ${PUBLIC_PROFILE_COLUMNS},
-              round((ST_Distance(u.location, me.location) / 1000)::numeric, 1)::float AS distance_km
+              round((ST_Distance(u.location, me.location) / 1000)::numeric, 1)::float AS distance_km,
+              (SELECT s.type FROM swipes s WHERE s.from_id = $1 AND s.to_id = $2) AS my_swipe,
+              EXISTS (SELECT 1 FROM swipes s WHERE s.from_id = $2 AND s.to_id = $1 AND s.type IN ('like', 'super')) AS liked_me,
+              (SELECT m.id FROM matches m
+                WHERE m.user_a = LEAST($1::uuid, $2::uuid) AND m.user_b = GREATEST($1::uuid, $2::uuid)
+                  AND m.unmatched_at IS NULL) AS match_id
        FROM users u, users me
-       WHERE u.id = $2 AND me.id = $1
+       WHERE u.id = $2 AND me.id = $1 AND u.id <> me.id AND u.name IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.from_id = $1 AND b.to_id = $2) OR (b.from_id = $2 AND b.to_id = $1))`,
       [viewerId, userId],
     );
-    if (!profile) throw new NotFoundException();
-    return profile;
+    if (!profile) throw new NotFoundException('Không tìm thấy hồ sơ');
+
+    const me = await this.db.one<{ intent: string | null; interests: string[]; max_distance_km: number }>(
+      `SELECT u.intent, COALESCE(pr.max_distance_km, 30) AS max_distance_km,
+              COALESCE((SELECT array_agg(i.name) FROM user_interests ui JOIN interests i ON i.id = ui.interest_id
+                        WHERE ui.user_id = u.id), '{}') AS interests
+       FROM users u LEFT JOIN preferences pr ON pr.user_id = u.id WHERE u.id = $1`,
+      [viewerId],
+    );
+    return {
+      ...profile,
+      compatibility: compatibilityScore({
+        myInterests: me!.interests,
+        theirInterests: profile.interests,
+        myIntent: me!.intent,
+        theirIntent: profile.intent,
+        distanceKm: profile.distance_km,
+        maxDistanceKm: me!.max_distance_km,
+      }),
+    };
   }
 
   /** Danh sách thẻ cho màn hình Khám phá. */
@@ -228,8 +252,13 @@ export class UsersService {
        FROM matches WHERE (user_a = $1 OR user_b = $1) AND unmatched_at IS NULL`,
       [userId],
     );
+    const selfies = await this.db.query<{ selfie_file: string | null }>(
+      `SELECT selfie_file FROM verifications WHERE user_id = $1 AND selfie_file IS NOT NULL`,
+      [userId],
+    );
     await this.db.query(`DELETE FROM users WHERE id = $1`, [userId]);
     await Promise.all(photos.map((p) => removePhoto(p.url)));
+    await Promise.all(selfies.map((v) => removePrivate(v.selfie_file)));
     return others;
   }
 

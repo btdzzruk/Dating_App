@@ -5,6 +5,7 @@ import { ChatModule } from './chat/chat.module.js';
 import { DatabaseModule } from './database/database.module.js';
 import { MatchingModule } from './matching/matching.module.js';
 import { UsersModule } from './users/users.module.js';
+import { VerificationModule } from './verification/verification.module.js';
 
 @Controller()
 class HealthController {
@@ -22,6 +23,7 @@ class HealthController {
     UsersModule,
     ChatModule,
     MatchingModule,
+    VerificationModule,
   ],
   controllers: [HealthController],
 })

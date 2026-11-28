@@ -106,6 +106,7 @@ export const PRIVACY: LegalDoc = {
         'Vị trí: vị trí gần đúng khi bạn cho phép, để gợi ý người ở gần và hiển thị khoảng cách (không hiển thị vị trí chính xác cho người khác).',
         'Hoạt động: lượt thích/bỏ qua, tương hợp, tin nhắn, báo cáo, danh sách chặn, thời gian hoạt động gần nhất.',
         'Thiết bị: loại thiết bị, hệ điều hành và nhật ký kỹ thuật phục vụ bảo mật và sửa lỗi.',
+        'Ảnh selfie xác minh (nếu bạn chọn xác minh tài khoản): chỉ dùng để nhân viên đối chiếu với ảnh hồ sơ, không hiển thị cho người dùng khác và được xoá ngay sau khi có kết quả duyệt. Chúng tôi không tạo hay lưu dữ liệu sinh trắc học khuôn mặt.',
       ],
     },
     {

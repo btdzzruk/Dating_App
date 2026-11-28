@@ -34,3 +34,24 @@ export async function removePhoto(url: string) {
   if (!/^[\w-]+\.[a-z]+$/.test(name)) return; // chặn path traversal
   await unlink(join(UPLOAD_DIR, name)).catch(() => {});
 }
+
+// ---------- File riêng tư (selfie xác minh) — KHÔNG phục vụ tĩnh ----------
+
+export const PRIVATE_DIR = join(process.cwd(), 'private-uploads');
+
+export async function savePrivate(buffer: Buffer, mime: string): Promise<string> {
+  await mkdir(PRIVATE_DIR, { recursive: true });
+  const name = `${randomUUID()}.${EXT[mime]}`;
+  await writeFile(join(PRIVATE_DIR, name), buffer);
+  return name;
+}
+
+/** Đường dẫn tuyệt đối tới file riêng tư, hoặc null nếu tên không hợp lệ. */
+export function privatePath(name: string): string | null {
+  return /^[\w-]+\.[a-z]+$/.test(name) ? join(PRIVATE_DIR, name) : null;
+}
+
+export async function removePrivate(name: string | null) {
+  const p = name ? privatePath(name) : null;
+  if (p) await unlink(p).catch(() => {});
+}

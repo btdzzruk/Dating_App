@@ -1,7 +1,7 @@
 import Feather from '@expo/vector-icons/Feather';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppHeader, Avatar, type IconName } from '@/components/ui';
 import { C, R, S } from '@/constants/theme';
@@ -53,8 +53,8 @@ export default function ProfileScreen() {
           <MenuItem icon="shield" label="An toàn & danh sách chặn" onPress={() => router.push('/safety')} />
           <MenuItem
             icon="check-circle"
-            label="Xác minh tài khoản"
-            onPress={() => Alert.alert('Sắp ra mắt', 'Tính năng xác minh bằng ảnh selfie đang được phát triển.')}
+            label={me?.verified ? 'Đã xác minh ✓' : 'Xác minh tài khoản'}
+            onPress={() => router.push('/verify')}
           />
           <MenuItem icon="file-text" label="Điều khoản sử dụng" onPress={() => router.push('/legal/terms')} />
           <MenuItem icon="lock" label="Chính sách quyền riêng tư" onPress={() => router.push('/legal/privacy')} />
