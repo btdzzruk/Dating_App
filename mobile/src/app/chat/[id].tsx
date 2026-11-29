@@ -7,8 +7,10 @@ import { Avatar } from '@/components/ui';
 import { C, R, S } from '@/constants/theme';
 import { api, ApiError, type Message } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { presenceLabel } from '@/lib/format';
 import { confirmBlock as askBlock, report as askReport } from '@/lib/safety';
 import { getSocket } from '@/lib/socket';
+import { usePresence } from '@/lib/use-presence';
 
 export default function ChatScreen() {
   const {
@@ -18,6 +20,7 @@ export default function ChatScreen() {
     photo,
   } = useLocalSearchParams<{ id: string; userId?: string; name?: string; photo?: string }>();
   const { session } = useAuth();
+  const { presence, now } = usePresence(matchId);
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState('');
   const listRef = useRef<FlatList<Message>>(null);
@@ -30,13 +33,24 @@ export default function ChatScreen() {
   }, []);
 
   useEffect(() => {
-    api<Message[]>(`/matches/${matchId}/messages`)
-      .then(setMessages)
-      .catch((e) => {
-        if (e instanceof ApiError && e.status === 403) closeChat('Cuộc trò chuyện này không còn khả dụng.');
-      });
     const s = getSocket();
-    s?.emit('message:read', { matchId });
+    const load = () => {
+      api<Message[]>(`/matches/${matchId}/messages`)
+        .then((list) =>
+          // Giữ lại tin vừa đến qua socket trong lúc đang tải
+          setMessages((cur) => {
+            const ids = new Set(list.map((m) => m.id));
+            const last = list.at(-1)?.created_at ?? '';
+            return [...list, ...cur.filter((m) => !ids.has(m.id) && m.created_at > last)];
+          }),
+        )
+        .catch((e) => {
+          if (e instanceof ApiError && e.status === 403) closeChat('Cuộc trò chuyện này không còn khả dụng.');
+        });
+      if (s?.connected) s.emit('message:read', { matchId });
+    };
+    load();
+    s?.on('connect', load); // quay lại app / có mạng lại → lấy tin nhắn đã lỡ
 
     const onNew = ({ message }: { message: Message }) => {
       if (message.match_id !== matchId) return;
@@ -54,6 +68,7 @@ export default function ChatScreen() {
     s?.on('message:read', onRead);
     s?.on('match:removed', onRemoved);
     return () => {
+      s?.off('connect', load);
       s?.off('message:new', onNew);
       s?.off('message:read', onRead);
       s?.off('match:removed', onRemoved);
@@ -97,7 +112,7 @@ export default function ChatScreen() {
   };
 
   function unmatch() {
-    Alert.alert('Huỷ tương hợp?', 'Cuộc trò chuyện sẽ biến mất khỏi danh sách của cả hai.', [
+    Alert.alert('Huỷ tương hợp?', 'Cuộc trò chuyện sẽ biến mất với cả hai, và hai bạn không thể tương hợp lại.', [
       { text: 'Không', style: 'cancel' },
       {
         text: 'Huỷ tương hợp',
@@ -134,8 +149,17 @@ export default function ChatScreen() {
           style={styles.headerUser}
           disabled={!otherId}
           onPress={() => otherId && router.push({ pathname: '/user/[id]', params: { id: otherId } })}>
-          <Avatar uri={photo || undefined} size={40} />
-          <Text style={styles.headerName}>{name}</Text>
+          <Avatar uri={photo || undefined} size={40} online={presence?.online} />
+          <View style={{ flexShrink: 1 }}>
+            <Text style={styles.headerName} numberOfLines={1}>
+              {name}
+            </Text>
+            {presence && (
+              <Text style={[styles.headerStatus, presence.online && { color: C.online }]}>
+                {presenceLabel(presence, now)}
+              </Text>
+            )}
+          </View>
         </Pressable>
         {otherId ? (
           <Pressable onPress={openMenu} hitSlop={12} style={{ marginLeft: 'auto', padding: 4 }}>
@@ -199,8 +223,9 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: C.border,
   },
-  headerUser: { flexDirection: 'row', alignItems: 'center', gap: S.md },
+  headerUser: { flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: S.md },
   headerName: { fontSize: 17, fontWeight: '600', color: C.text },
+  headerStatus: { fontSize: 12, color: C.textMuted, marginTop: 1 },
   bubble: { maxWidth: '78%', paddingHorizontal: 14, paddingVertical: 10, borderRadius: 18 },
   mine: { alignSelf: 'flex-end', backgroundColor: C.primary, borderBottomRightRadius: 4 },
   theirs: { alignSelf: 'flex-start', backgroundColor: C.card, borderBottomLeftRadius: 4 },

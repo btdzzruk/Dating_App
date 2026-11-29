@@ -7,6 +7,7 @@ import { AppHeader, Avatar, type IconName } from '@/components/ui';
 import { C, R, S } from '@/constants/theme';
 import { api, INTENT_LABEL, type Profile } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { confirmSignOut } from '@/lib/sign-out';
 
 export default function ProfileScreen() {
   const { signOut } = useAuth();
@@ -22,7 +23,7 @@ export default function ProfileScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <AppHeader city={me?.city} />
+      <AppHeader />
       <ScrollView contentContainerStyle={{ padding: S.lg, gap: S.lg }}>
         <View style={styles.hero}>
           <Pressable onPress={() => router.push('/edit-profile')}>
@@ -58,7 +59,7 @@ export default function ProfileScreen() {
           />
           <MenuItem icon="file-text" label="Điều khoản sử dụng" onPress={() => router.push('/legal/terms')} />
           <MenuItem icon="lock" label="Chính sách quyền riêng tư" onPress={() => router.push('/legal/privacy')} />
-          <MenuItem icon="log-out" label="Đăng xuất" onPress={signOut} danger />
+          <MenuItem icon="log-out" label="Đăng xuất" onPress={() => confirmSignOut(signOut)} danger />
         </View>
       </ScrollView>
     </SafeAreaView>

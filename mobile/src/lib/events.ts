@@ -8,15 +8,23 @@ export interface SwipedEvent {
   user?: Profile;
 }
 
-type Listener = (e: SwipedEvent) => void;
-const listeners = new Set<Listener>();
+function createChannel<T>() {
+  const listeners = new Set<(e: T) => void>();
+  return {
+    emit(e: T) {
+      listeners.forEach((l) => l(e));
+    },
+    on(l: (e: T) => void) {
+      listeners.add(l);
+      return () => void listeners.delete(l);
+    },
+  };
+}
 
-export const swipeEvents = {
-  emit(e: SwipedEvent) {
-    listeners.forEach((l) => l(e));
-  },
-  on(l: Listener) {
-    listeners.add(l);
-    return () => void listeners.delete(l);
-  },
-};
+export const swipeEvents = createChannel<SwipedEvent>();
+
+/** Sự kiện socket làm danh sách thông báo thay đổi ('connect': có thể đã lỡ sự kiện lúc mất kết nối). */
+export const NOTIFICATION_EVENTS = ['connect', 'like:new', 'match:new', 'match:removed', 'verification:updated'] as const;
+
+/** Bộ lọc hoặc vị trí vừa đổi → Khám phá cần tải lại. */
+export const discoverRefresh = createChannel<void>();

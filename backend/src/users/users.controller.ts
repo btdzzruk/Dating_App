@@ -78,6 +78,11 @@ export class UsersController {
     return this.users.updateLocation(userId, body.lat, body.lng);
   }
 
+  @Delete('users/me/location')
+  clearLocation(@CurrentUser() userId: string) {
+    return this.users.clearLocation(userId);
+  }
+
   /** Upload ảnh (multipart/form-data, field "photo"). */
   @Post('users/me/photos')
   @UseInterceptors(FileInterceptor('photo', { limits: { fileSize: MAX_PHOTO_BYTES, files: 1 } }))

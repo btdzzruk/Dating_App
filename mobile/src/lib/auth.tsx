@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { AppState } from 'react-native';
 import { setAuthToken, setUnauthorizedHandler, tokenStore } from './api';
-import { connectSocket, disconnectSocket } from './socket';
+import { connectSocket, disconnectSocket, pauseSocket, resumeSocket } from './socket';
 
 interface Session {
   token: string;
@@ -48,6 +49,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .catch(() => apply(null))
       .finally(() => setLoading(false));
   }, [apply, signOut]);
+
+  // Rời app → ngắt kết nối để người khác thấy mình offline ngay. Bỏ qua 'inactive' (iOS: kéo Trung tâm
+  // thông báo, có cuộc gọi...) vì người dùng chưa thật sự rời app.
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'background') pauseSocket();
+      else if (s === 'active') resumeSocket();
+    });
+    return () => sub.remove();
+  }, []);
 
   const value = useMemo(() => ({ session, loading, signIn, signOut }), [session, loading, signIn, signOut]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -35,6 +35,17 @@
       ],
       "expo-secure-store",
       [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "mơ. dùng vị trí gần đúng để gợi ý những người ở gần bạn.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
+          "locationFullAccuracyPermission": false,
+          "motionUsagePermission": false,
+          "isIosReducedAccuracyByDefault": true
+        }
+      ],
+      [
         "expo-image-picker",
         {
           "photosPermission": "mơ. cần truy cập thư viện ảnh để bạn chọn ảnh hồ sơ.",

@@ -1,10 +1,11 @@
-import { Logger } from '@nestjs/common';
+import { Logger, OnModuleDestroy } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import {
   ConnectedSocket,
   MessageBody,
   OnGatewayConnection,
   OnGatewayDisconnect,
+  OnGatewayInit,
   SubscribeMessage,
   WebSocketGateway,
   WebSocketServer,
@@ -12,8 +13,10 @@ import {
 import type { Server, Socket } from 'socket.io';
 import { z } from 'zod';
 import type { JwtPayload } from '../auth/auth.guard.js';
-import { UsersService } from '../users/users.service.js';
 import { ChatService } from './chat.service.js';
+import { PresenceService, type PresenceChange } from './presence.service.js';
+
+const HEARTBEAT_MS = 60_000; // phải ngắn hơn khoảng hết hạn trong ONLINE_SQL
 
 const sendSchema = z.object({ matchId: z.uuid(), content: z.string().trim().min(1).max(2000) });
 const matchIdSchema = z.object({ matchId: z.uuid() });
@@ -28,17 +31,27 @@ const room = (userId: string) => `user:${userId}`;
  *   match:new     { matchId, user }
  *   like:new      { fromId }
  *   match:removed { matchId }
+ *   presence      { userId, online, last_active } (chỉ gửi cho người đang tương hợp)
  */
 @WebSocketGateway({ cors: { origin: '*' } })
-export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect, OnModuleDestroy {
   @WebSocketServer() server: Server;
   private readonly logger = new Logger(ChatGateway.name);
+  private heartbeat?: NodeJS.Timeout;
 
   constructor(
     private readonly jwt: JwtService,
     private readonly chat: ChatService,
-    private readonly users: UsersService,
+    private readonly presence: PresenceService,
   ) {}
+
+  afterInit() {
+    this.heartbeat = setInterval(() => void this.presence.heartbeat(), HEARTBEAT_MS);
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.heartbeat);
+  }
 
   async handleConnection(client: Socket) {
     try {
@@ -46,15 +59,24 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       const payload = await this.jwt.verifyAsync<JwtPayload>(token ?? '');
       client.data.userId = payload.sub;
       await client.join(room(payload.sub));
-      await this.users.touch(payload.sub);
     } catch {
       client.disconnect(true);
+      return;
     }
+    // Có thể đã ngắt trong lúc kiểm tra token. Từ đây tới add() không có await nên không bị sót
+    if (client.connected) await this.presence.add(client.data.userId, client.id, this.onPresence);
   }
 
   async handleDisconnect(client: Socket) {
-    if (client.data.userId) await this.users.touch(client.data.userId);
+    if (client.data.userId) await this.presence.remove(client.data.userId, client.id, this.onPresence);
   }
+
+  private readonly onPresence = (p: PresenceChange) => {
+    this.presence
+      .matchedUserIds(p.userId)
+      .then((ids) => ids.forEach((id) => this.emitToUser(id, 'presence', p)))
+      .catch((e: Error) => this.logger.warn(`Không báo được trạng thái hoạt động: ${e.message}`));
+  };
 
   @SubscribeMessage('message:send')
   async onSend(@ConnectedSocket() client: Socket, @MessageBody() body: unknown) {

@@ -3,9 +3,10 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { AppHeader, Avatar, Banner, CountBadge, IconButton } from '@/components/ui';
+import { NotificationBell } from '@/components/notification-bell';
+import { AppHeader, Avatar, Banner, CountBadge } from '@/components/ui';
 import { C, R, S } from '@/constants/theme';
-import { api, type MatchItem } from '@/lib/api';
+import { api, type MatchItem, type Presence } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { timeAgo } from '@/lib/format';
 import { getSocket } from '@/lib/socket';
@@ -33,10 +34,16 @@ export default function ChatsScreen() {
     s?.on('message:new', load);
     s?.on('match:new', load);
     s?.on('match:removed', load);
+    s?.on('connect', load); // có thể đã lỡ sự kiện lúc mất kết nối
+    const onPresence = (p: Presence) =>
+      setMatches((cur) => cur.map((m) => (m.user.id === p.userId ? { ...m, user: { ...m.user, online: p.online } } : m)));
+    s?.on('presence', onPresence);
     return () => {
       s?.off('message:new', load);
       s?.off('match:new', load);
       s?.off('match:removed', load);
+      s?.off('connect', load);
+      s?.off('presence', onPresence);
     };
   }, [load]);
 
@@ -56,7 +63,7 @@ export default function ChatsScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <AppHeader right={<IconButton name="bell" dot={newCount > 0} />} />
+      <AppHeader right={<NotificationBell />} />
 
       <View style={styles.titleRow}>
         <Text style={styles.title}>Những lời chào</Text>

@@ -37,7 +37,7 @@ function useBadges(enabled: boolean) {
   useEffect(() => {
     const s = getSocket();
     if (!s) return;
-    const events = ['message:new', 'message:read', 'match:new', 'like:new', 'match:removed'];
+    const events = ['connect', 'message:new', 'message:read', 'match:new', 'like:new', 'match:removed'];
     events.forEach((e) => s.on(e, refresh));
     return () => events.forEach((e) => s.off(e, refresh));
   }, [refresh]);

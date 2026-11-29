@@ -2,6 +2,8 @@ import Stack from 'expo-router/stack';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { ToastHost } from '@/components/toast';
 import { C } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/lib/auth';
 
@@ -28,9 +30,12 @@ function RootStack() {
 
 export default function RootLayout() {
   return (
-    <AuthProvider>
-      <StatusBar style="dark" />
-      <RootStack />
-    </AuthProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <AuthProvider>
+        <StatusBar style="dark" />
+        <RootStack />
+        <ToastHost />
+      </AuthProvider>
+    </GestureHandlerRootView>
   );
 }

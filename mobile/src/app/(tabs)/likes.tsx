@@ -4,11 +4,13 @@ import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { AppHeader, Banner, CountBadge, IconButton, Pill } from '@/components/ui';
+import { NotificationBell } from '@/components/notification-bell';
+import { AppHeader, Banner, CountBadge, Pill } from '@/components/ui';
 import { C, R, S } from '@/constants/theme';
-import { api, photoUrl, type LikeItem, type SwipeResult } from '@/lib/api';
+import { api, ApiError, photoUrl, type LikeItem, type SwipeResult } from '@/lib/api';
 import { swipeEvents } from '@/lib/events';
 import { distanceLabel } from '@/lib/format';
+import { allowSwipe, showSwipeError } from '@/lib/swipe-limit';
 
 export default function LikesScreen() {
   const [likes, setLikes] = useState<LikeItem[]>([]);
@@ -30,16 +32,24 @@ export default function LikesScreen() {
   const shown = useMemo(() => (filter === 'new' ? likes.filter((l) => l.is_new) : likes), [likes, filter]);
 
   async function likeBack(item: LikeItem) {
+    if (!allowSwipe()) return;
     setLikes((cur) => cur.filter((l) => l.id !== item.id));
-    const res = await api<SwipeResult>('/swipes', { method: 'POST', body: { targetId: item.id, type: 'like' } });
-    if (res.matched && res.matchId) {
-      router.push({ pathname: '/chat/[id]', params: { id: res.matchId, userId: item.id, name: item.name, photo: item.photos[0] ?? '' } });
+    try {
+      const res = await api<SwipeResult>('/swipes', { method: 'POST', body: { targetId: item.id, type: 'like' } });
+      if (res.matched && res.matchId) {
+        router.push({ pathname: '/chat/[id]', params: { id: res.matchId, userId: item.id, name: item.name, photo: item.photos[0] ?? '' } });
+      }
+    } catch (e) {
+      // Chưa gửi được → trả lại vào danh sách (trừ khi người kia đã xoá tài khoản)
+      if (e instanceof ApiError && e.status === 404) return;
+      setLikes((cur) => [item, ...cur.filter((l) => l.id !== item.id)]);
+      showSwipeError(e);
     }
   }
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <AppHeader right={<IconButton name="bell" dot />} />
+      <AppHeader right={<NotificationBell />} />
 
       <View style={styles.titleRow}>
         <Text style={styles.title}>Ai đang để ý bạn?</Text>
@@ -78,9 +88,12 @@ export default function LikesScreen() {
             )}
             <View style={styles.cardInfo}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.cardName}>
-                  {item.name}, {item.age}
-                </Text>
+                <View style={styles.nameRow}>
+                  <Text style={[styles.cardName, { flexShrink: 1 }]} numberOfLines={1}>
+                    {item.name}, {item.age}
+                  </Text>
+                  {item.online && <View style={styles.onlineDot} />}
+                </View>
                 {item.distance_km != null && (
                   <View style={styles.distRow}>
                     <Feather name="map-pin" size={10} color={C.white} />
@@ -121,6 +134,15 @@ const styles = StyleSheet.create({
   newTagText: { fontSize: 10, color: C.primary, fontWeight: '600' },
   cardInfo: { marginTop: 'auto', flexDirection: 'row', alignItems: 'flex-end', padding: S.sm, backgroundColor: C.overlay },
   cardName: { color: C.white, fontSize: 16, fontWeight: '700' },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  onlineDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: C.online,
+    borderWidth: 1.5,
+    borderColor: C.white,
+  },
   distRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
   cardDist: { color: C.white, fontSize: 10 },
   heart: { backgroundColor: C.white, borderRadius: 16, width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },

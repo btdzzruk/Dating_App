@@ -21,6 +21,7 @@ import { api, ApiError, INTENT_LABEL, photoUrl, type PublicProfile, type SwipeRe
 import { swipeEvents } from '@/lib/events';
 import { distanceLabel } from '@/lib/format';
 import { confirmBlock, report } from '@/lib/safety';
+import { allowSwipe, showSwipeError } from '@/lib/swipe-limit';
 
 /** Hồ sơ chi tiết của người khác. Mở từ Khám phá, Lượt thích hoặc header chat. */
 export default function UserProfileScreen() {
@@ -43,7 +44,7 @@ export default function UserProfileScreen() {
     setPhotoIdx(Math.round(e.nativeEvent.contentOffset.x / width));
 
   async function swipe(type: 'like' | 'pass' | 'super') {
-    if (!p || busy) return;
+    if (!p || busy || !allowSwipe()) return;
     setBusy(true);
     try {
       const res = await api<SwipeResult>('/swipes', { method: 'POST', body: { targetId: p.id, type } });
@@ -57,7 +58,7 @@ export default function UserProfileScreen() {
         router.back();
       }
     } catch (e) {
-      Alert.alert('Lỗi', (e as Error).message);
+      showSwipeError(e);
       setBusy(false);
     }
   }

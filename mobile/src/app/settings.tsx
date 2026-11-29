@@ -3,23 +3,31 @@ import { router } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { DeleteAccountModal } from '@/components/delete-account-modal';
 import { Pill, PrimaryButton, ScreenHeader, type IconName } from '@/components/ui';
 import { C, R, S } from '@/constants/theme';
 import { api, GENDER_LABEL, type Gender, type Me } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { discoverRefresh } from '@/lib/events';
+import { getLocationChoice, turnOffLocation, turnOnLocation } from '@/lib/location';
+import { confirmSignOut } from '@/lib/sign-out';
 
 const GENDERS = Object.keys(GENDER_LABEL) as Gender[];
 
 export default function SettingsScreen() {
-  const { signOut } = useAuth();
+  const { session, signOut } = useAuth();
+  const userId = session?.userId;
   const [me, setMe] = useState<Me | null>(null);
   const [ageMin, setAgeMin] = useState(18);
   const [ageMax, setAgeMax] = useState(40);
   const [distance, setDistance] = useState(30);
   const [genders, setGenders] = useState<Gender[]>([]); // rỗng = tất cả
   const [hidden, setHidden] = useState(false);
+  const [locationOn, setLocationOn] = useState(false);
+  const [locationBusy, setLocationBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   useEffect(() => {
     api<Me>('/users/me')
@@ -36,6 +44,24 @@ export default function SettingsScreen() {
       .catch((e) => Alert.alert('Không tải được cài đặt', (e as Error).message));
   }, []);
 
+  useEffect(() => {
+    if (!userId) return;
+    getLocationChoice(userId)
+      .then((c) => setLocationOn(c === 'on'))
+      .catch(() => {});
+  }, [userId]);
+
+  async function toggleLocation(v: boolean) {
+    if (!userId) return;
+    setLocationBusy(true);
+    setLocationOn(v);
+    await (v ? turnOnLocation(userId) : turnOffLocation(userId));
+    // Công tắc luôn theo lựa chọn đã lưu, kể cả khi thao tác ở trên lỗi giữa chừng
+    const choice = await getLocationChoice(userId).catch(() => null);
+    setLocationOn(choice === 'on');
+    setLocationBusy(false);
+  }
+
   const change =
     <T,>(set: (v: T) => void) =>
     (v: T) => {
@@ -51,6 +77,7 @@ export default function SettingsScreen() {
         body: { ageMin, ageMax, maxDistanceKm: distance, showGender: genders.length ? genders : undefined },
       });
       setDirty(false);
+      discoverRefresh.emit();
       Alert.alert('Đã lưu', 'Mục Khám phá sẽ dùng bộ lọc mới.');
     } catch (e) {
       Alert.alert('Không lưu được', (e as Error).message);
@@ -69,27 +96,11 @@ export default function SettingsScreen() {
     }
   }
 
-  function confirmDelete() {
-    Alert.alert(
-      'Xoá tài khoản?',
-      'Toàn bộ hồ sơ, ảnh, tương hợp và tin nhắn sẽ bị xoá vĩnh viễn và không thể khôi phục.',
-      [
-        { text: 'Huỷ', style: 'cancel' },
-        {
-          text: 'Xoá vĩnh viễn',
-          style: 'destructive',
-          onPress: async () => {
-            try {
-              await api('/users/me', { method: 'DELETE' });
-              await signOut();
-              router.replace('/login');
-            } catch (e) {
-              Alert.alert('Không xoá được', (e as Error).message);
-            }
-          },
-        },
-      ],
-    );
+  // Màn này nằm trên các tab nên phải tự chuyển về đăng nhập
+  async function leaveAccount() {
+    setDeleteOpen(false);
+    await signOut();
+    router.replace('/login');
   }
 
   if (!me) {
@@ -156,6 +167,20 @@ export default function SettingsScreen() {
             </View>
             <Switch value={hidden} onValueChange={toggleHidden} trackColor={{ true: C.primary }} />
           </View>
+          <View style={styles.cardRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.rowLabel}>Dùng vị trí của tôi</Text>
+              <Text style={styles.rowHint}>
+                Chỉ lưu vị trí gần đúng (khoảng 1 km) khi bạn mở app. Tắt đi là xoá vị trí đã lưu.
+              </Text>
+            </View>
+            <Switch
+              value={locationOn}
+              onValueChange={toggleLocation}
+              disabled={locationBusy}
+              trackColor={{ true: C.primary }}
+            />
+          </View>
           <Link icon="shield" label="An toàn & danh sách chặn" onPress={() => router.push('/safety')} />
         </View>
 
@@ -167,12 +192,14 @@ export default function SettingsScreen() {
           </View>
           <Link icon="file-text" label="Điều khoản sử dụng" onPress={() => router.push('/legal/terms')} />
           <Link icon="lock" label="Chính sách quyền riêng tư" onPress={() => router.push('/legal/privacy')} />
-          <Link icon="log-out" label="Đăng xuất" onPress={signOut} />
-          <Link icon="trash-2" label="Xoá tài khoản" onPress={confirmDelete} danger last />
+          <Link icon="log-out" label="Đăng xuất" onPress={() => confirmSignOut(leaveAccount)} />
+          <Link icon="trash-2" label="Xoá tài khoản" onPress={() => setDeleteOpen(true)} danger last />
         </View>
 
         <Text style={styles.version}>mơ. phiên bản 1.0.0</Text>
       </ScrollView>
+
+      {deleteOpen && <DeleteAccountModal onClose={() => setDeleteOpen(false)} onDeleted={leaveAccount} />}
     </SafeAreaView>
   );
 }

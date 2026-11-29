@@ -3,14 +3,17 @@ import { DatabaseService } from '../database/database.service.js';
 import { compatibilityScore } from './compatibility.js';
 import { MAX_PHOTOS, removePhoto, removePrivate, savePhoto } from './photo-storage.js';
 
-/** Người dùng được coi là "Đang hoạt động" nếu có hoạt động trong khoảng thời gian này. */
-export const ONLINE_WINDOW = `interval '10 minutes'`;
+/**
+ * "Đang hoạt động" (alias bảng users phải là u): app đang kết nối và heartbeat còn mới. Server gửi heartbeat
+ * mỗi phút, nên nếu server tắt đột ngột thì trạng thái cũ tự hết hạn sau 2 phút.
+ */
+export const ONLINE_SQL = `(u.connected AND u.last_active > now() - interval '2 minutes')`;
 
 /** Các cột hồ sơ công khai, dùng chung cho nhiều truy vấn (alias bảng users phải là u). */
 export const PUBLIC_PROFILE_COLUMNS = `
   u.id, u.name, u.job, u.bio, u.city, u.intent, u.verified,
   date_part('year', age(u.birthdate))::int AS age,
-  (u.last_active > now() - ${ONLINE_WINDOW}) AS online,
+  ${ONLINE_SQL} AS online,
   COALESCE((SELECT array_agg(p.url ORDER BY p.position) FROM photos p WHERE p.user_id = u.id), '{}') AS photos,
   COALESCE((SELECT array_agg(i.name ORDER BY i.name) FROM user_interests ui
             JOIN interests i ON i.id = ui.interest_id WHERE ui.user_id = u.id), '{}') AS interests`;
@@ -107,6 +110,11 @@ export class UsersService {
     return { ok: true };
   }
 
+  async clearLocation(userId: string) {
+    await this.db.query(`UPDATE users SET location = NULL WHERE id = $1`, [userId]);
+    return { ok: true };
+  }
+
   async touch(userId: string) {
     await this.db.query(`UPDATE users SET last_active = now() WHERE id = $1`, [userId]);
   }
@@ -148,7 +156,10 @@ export class UsersService {
     };
   }
 
-  /** Danh sách thẻ cho màn hình Khám phá. */
+  /**
+   * Danh sách thẻ cho màn hình Khám phá: người mới trước, hết người mới thì quay vòng những người
+   * đã bỏ qua (bỏ qua lâu nhất trước). Không hiện lại người đã thích, từng match, đã chặn hoặc đã báo cáo.
+   */
   async discover(userId: string, limit: number) {
     const me = await this.db.one<{ intent: string | null; interests: string[]; max_distance_km: number }>(
       `SELECT u.intent, COALESCE(pr.max_distance_km, 30) AS max_distance_km,
@@ -168,17 +179,21 @@ export class UsersService {
        )
        SELECT ${PUBLIC_PROFILE_COLUMNS},
               round((ST_Distance(u.location, me.location) / 1000)::numeric, 1)::float AS distance_km
-       FROM users u, me
-       WHERE u.id <> me.id
+       FROM me
+       JOIN users u ON u.id <> me.id
+       LEFT JOIN swipes mine ON mine.from_id = me.id AND mine.to_id = u.id
+       WHERE (mine.type IS NULL OR mine.type = 'pass')
          AND u.name IS NOT NULL
          AND NOT u.hidden
          AND (me.show_gender IS NULL OR u.gender = ANY(me.show_gender))
          AND date_part('year', age(u.birthdate)) BETWEEN me.age_min AND me.age_max
          AND (me.location IS NULL OR u.location IS NULL OR ST_DWithin(u.location, me.location, me.max_km * 1000))
-         AND NOT EXISTS (SELECT 1 FROM swipes s WHERE s.from_id = me.id AND s.to_id = u.id)
+         AND NOT EXISTS (SELECT 1 FROM matches m
+                         WHERE m.user_a = LEAST(me.id, u.id) AND m.user_b = GREATEST(me.id, u.id))
+         AND NOT EXISTS (SELECT 1 FROM reports r WHERE r.from_id = me.id AND r.to_id = u.id)
          AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.from_id = me.id AND b.to_id = u.id)
                                                   OR (b.from_id = u.id AND b.to_id = me.id))
-       ORDER BY u.last_active DESC, distance_km ASC NULLS LAST
+       ORDER BY mine.created_at ASC NULLS FIRST, u.last_active DESC, distance_km ASC NULLS LAST
        LIMIT $2`,
       [userId, limit],
     );

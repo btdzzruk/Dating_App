@@ -3,7 +3,6 @@ import { Alert, Linking } from 'react-native';
 
 export interface PickedPhoto {
   uri: string;
-  mimeType: string;
 }
 
 const OPTIONS: ImagePicker.ImagePickerOptions = {
@@ -32,18 +31,19 @@ async function fromCamera(): Promise<PickedPhoto | null> {
 
 function toPicked(res: ImagePicker.ImagePickerResult): PickedPhoto | null {
   const a = res.canceled ? null : res.assets[0];
-  if (!a) return null;
-  // Ảnh đã qua bước cắt + nén nên luôn là JPEG (trừ PNG gốc)
-  const mimeType = a.mimeType === 'image/png' ? 'image/png' : 'image/jpeg';
-  return { uri: a.uri, mimeType };
+  return a ? { uri: a.uri } : null;
 }
 
 /** Hỏi người dùng chọn từ thư viện hay chụp mới. */
 export function pickPhoto(): Promise<PickedPhoto | null> {
   return new Promise((resolve) => {
+    const failed = (e: unknown) => {
+      Alert.alert('Không mở được ảnh', (e as Error).message);
+      resolve(null);
+    };
     Alert.alert('Thêm ảnh', undefined, [
-      { text: 'Chọn từ thư viện', onPress: () => fromLibrary().then(resolve, () => resolve(null)) },
-      { text: 'Chụp ảnh mới', onPress: () => fromCamera().then(resolve, () => resolve(null)) },
+      { text: 'Chọn từ thư viện', onPress: () => fromLibrary().then(resolve, failed) },
+      { text: 'Chụp ảnh mới', onPress: () => fromCamera().then(resolve, failed) },
       { text: 'Huỷ', style: 'cancel', onPress: () => resolve(null) },
     ]);
   });

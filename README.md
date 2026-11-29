@@ -53,27 +53,32 @@ Muốn thử chat realtime 2 phía: đăng nhập tài khoản thứ hai (vd `09
 | POST | `/users/me/photos/:photoId/primary` | Đặt ảnh đại diện |
 | GET | `/users/me/blocks` | Danh sách đã chặn |
 | PUT | `/users/me/preferences` | Bộ lọc khám phá |
-| PUT | `/users/me/location` | `{ lat, lng }` |
+| PUT / DELETE | `/users/me/location` | `{ lat, lng }` cập nhật / xoá vị trí |
 | GET | `/users/:id` | Hồ sơ chi tiết (+ `compatibility`, `my_swipe`, `liked_me`, `match_id`) |
 | GET | `/verification` | Trạng thái xác minh + tư thế gợi ý |
 | POST | `/verification` | Gửi selfie (multipart: `selfie`, `pose`) |
 | POST / DELETE | `/users/:id/block` | Chặn / bỏ chặn |
 | POST | `/users/:id/report` | `{ reason }` báo cáo |
-| GET | `/discover` | Thẻ Khám phá (kèm `% đồng điệu`, khoảng cách) |
-| POST | `/swipes` | `{ targetId, type: like\|pass\|super }` → `{ matched, matchId }` |
+| GET | `/discover` | Thẻ Khám phá (kèm `% đồng điệu`, khoảng cách); hết người mới thì quay vòng người đã bỏ qua |
+| POST | `/swipes` | `{ targetId, type: like\|pass\|super }` → `{ matched, matchId }`. Tối đa 100 lượt thích/siêu thích mỗi ngày (bỏ qua không tính), hết lượt → 403; quá 15 lượt/10 giây → 429 |
+| GET | `/swipes/quota` | `{ limit, remaining, resetsInSec }` lượt thích còn lại, reset 00:00 giờ Việt Nam |
 | GET | `/likes?sort=nearby\|recent` | Ai đã thích tôi |
 | POST | `/likes/seen` | Đánh dấu đã xem |
 | GET | `/matches` | Danh sách match + tin cuối + số chưa đọc |
 | GET / POST | `/matches/:id/messages` | Lịch sử / gửi tin (REST fallback) |
+| GET | `/matches/:id/presence` | `{ userId, online, last_active }` của người kia |
 | POST | `/matches/:id/read` | Đánh dấu đã đọc |
-| DELETE | `/matches/:id` | Huỷ tương hợp |
+| DELETE | `/matches/:id` | Huỷ tương hợp (vĩnh viễn, hai người không thể tương hợp lại) |
+| GET | `/notifications` | 50 thông báo mới nhất (lượt thích, tương hợp, kết quả xác minh) |
+| GET | `/notifications/unread` | `{ count }` số thông báo chưa đọc |
+| POST | `/notifications/read` | Đánh dấu đã đọc tất cả |
 
 Mọi route trừ `/auth/*` cần header `Authorization: Bearer <token>`.
 
 ### WebSocket (Socket.IO, cùng cổng 3000)
 
 Kết nối với `auth: { token }`. Client gửi `message:send {matchId, content}` (có ack), `message:read {matchId}`.
-Server đẩy `message:new`, `message:read`, `match:new`, `like:new`, `match:removed`, `verification:updated`.
+Server đẩy `message:new`, `message:read`, `match:new`, `like:new`, `match:removed`, `presence {userId, online, last_active}`, `verification:updated`.
 
 ## Duyệt xác minh selfie
 
@@ -85,8 +90,6 @@ So khuôn mặt + tư thế trong selfie với ảnh hồ sơ → **Duyệt** (t
 - Gửi SMS OTP thật (eSMS / SpeedSMS / Firebase Auth)
 - Ảnh đang lưu ở `backend/uploads/` (dev) → khi deploy chuyển sang S3/Cloudflare R2 (`backend/src/users/photo-storage.ts`)
 - Điều khoản & Chính sách (`mobile/src/constants/legal.ts`) là **bản nháp** — cần luật sư rà soát, điền email/pháp nhân thật
-- Lấy vị trí GPS (expo-location → `PUT /users/me/location`)
 - Push notification (expo-notifications / FCM) khi có tin nhắn, match mới lúc offline
 - Xác minh selfie tự động bằng AI so khuôn mặt (AWS Rekognition / Azure Face) thay cho duyệt tay; huỷ tích xanh khi đổi ảnh hồ sơ
-- Vuốt thẻ bằng cử chỉ (react-native-gesture-handler + reanimated, đã cài sẵn)
-- Redis: lưu OTP, presence, Socket.IO adapter khi chạy nhiều instance
+- Redis: lưu OTP, presence, bộ đếm chống vuốt nhanh, Socket.IO adapter khi chạy nhiều instance

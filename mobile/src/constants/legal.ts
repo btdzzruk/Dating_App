@@ -103,7 +103,7 @@ export const PRIVACY: LegalDoc = {
       body: [
         'Thông tin tài khoản: số điện thoại (để đăng nhập bằng OTP).',
         'Hồ sơ bạn cung cấp: tên, ngày sinh, giới tính, nghề nghiệp, thành phố, giới thiệu, sở thích, mục đích hẹn hò và ảnh.',
-        'Vị trí: vị trí gần đúng khi bạn cho phép, để gợi ý người ở gần và hiển thị khoảng cách (không hiển thị vị trí chính xác cho người khác).',
+        'Vị trí: vị trí gần đúng khi bạn cho phép, để gợi ý người ở gần và hiển thị khoảng cách (không hiển thị vị trí chính xác cho người khác). Vị trí gần đúng này cũng được gửi tới dịch vụ bản đồ của hệ điều hành (Apple hoặc Google) để lấy tên thành phố hiển thị cho bạn.',
         'Hoạt động: lượt thích/bỏ qua, tương hợp, tin nhắn, báo cáo, danh sách chặn, thời gian hoạt động gần nhất.',
         'Thiết bị: loại thiết bị, hệ điều hành và nhật ký kỹ thuật phục vụ bảo mật và sửa lỗi.',
         'Ảnh selfie xác minh (nếu bạn chọn xác minh tài khoản): chỉ dùng để nhân viên đối chiếu với ảnh hồ sơ, không hiển thị cho người dùng khác và được xoá ngay sau khi có kết quả duyệt. Chúng tôi không tạo hay lưu dữ liệu sinh trắc học khuôn mặt.',
@@ -130,6 +130,7 @@ export const PRIVACY: LegalDoc = {
       title: '4. Ai có thể thấy thông tin của bạn',
       body: [
         'Người dùng khác: thấy hồ sơ công khai (tên, tuổi, ảnh, nghề nghiệp, giới thiệu, sở thích, khoảng cách ước tính). Số điện thoại và ngày sinh chính xác không được hiển thị.',
+        'Trạng thái hoạt động: người dùng khác thấy khi bạn đang hoạt động; người đã tương hợp với bạn còn thấy lần hoạt động gần nhất.',
         'Tin nhắn: chỉ bạn và người đã tương hợp với bạn đọc được.',
         'Nhà cung cấp dịch vụ: máy chủ, lưu trữ ảnh, gửi SMS — chỉ được xử lý dữ liệu theo hợp đồng và chỉ dẫn của chúng tôi. Một số máy chủ có thể đặt ở nước ngoài.',
         'Cơ quan nhà nước: khi có yêu cầu hợp lệ theo quy định pháp luật.',

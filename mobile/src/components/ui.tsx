@@ -5,21 +5,40 @@ import type { ComponentProps, ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { C, R, S } from '@/constants/theme';
 import { photoUrl } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
+import { turnOnLocation, useCurrentPlace } from '@/lib/location';
 
 export type IconName = ComponentProps<typeof Feather>['name'];
 
-/** Header chung: logo "mơ." + tagline, vị trí, nút bên phải. */
-export function AppHeader({ city, right }: { city?: string | null; right?: ReactNode }) {
+/** Header chung: logo "mơ." + tagline, vị trí hiện tại (chạm để bật nếu chưa có), nút bên phải. */
+export function AppHeader({ right }: { right?: ReactNode }) {
+  const userId = useAuth().session?.userId;
+  const { status, city } = useCurrentPlace(userId);
+  const canTurnOn = status === 'off' || status === 'error';
+  const label = {
+    unknown: '',
+    off: 'Bật vị trí',
+    locating: 'Đang định vị...',
+    on: city ?? 'Vị trí hiện tại',
+    error: 'Thử định vị lại',
+  }[status];
+
   return (
     <View style={styles.header}>
       <View>
         <Text style={styles.logo}>mơ.</Text>
         <Text style={styles.tagline}>GẶP GỠ NHỮNG ĐIỀU DỄ THƯƠNG</Text>
       </View>
-      <View style={styles.location}>
-        <Feather name="map-pin" size={12} color={C.primary} />
-        <Text style={styles.locationText}>{city ?? 'Hồ Chí Minh'}</Text>
-      </View>
+      <Pressable
+        style={styles.location}
+        hitSlop={10}
+        disabled={!canTurnOn || !userId}
+        onPress={() => userId && turnOnLocation(userId)}>
+        {!!label && <Feather name="map-pin" size={12} color={C.primary} />}
+        <Text style={[styles.locationText, canTurnOn && { color: C.primary }]} numberOfLines={1}>
+          {label}
+        </Text>
+      </Pressable>
       <View style={styles.headerRight}>{right}</View>
     </View>
   );
@@ -121,7 +140,7 @@ const styles = StyleSheet.create({
   logo: { fontSize: 28, fontWeight: '800', color: C.primary, letterSpacing: -0.5 },
   tagline: { fontSize: 7, color: C.textMuted, letterSpacing: 0.5, marginTop: -2 },
   location: { flexDirection: 'row', alignItems: 'center', gap: 4, marginLeft: S.xl, flex: 1 },
-  locationText: { fontSize: 12, color: C.text },
+  locationText: { flexShrink: 1, fontSize: 12, color: C.text },
   headerRight: { flexDirection: 'row', gap: S.sm },
   iconBtn: {
     width: 40,

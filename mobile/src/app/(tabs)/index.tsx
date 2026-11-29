@@ -1,27 +1,52 @@
 import Feather from '@expo/vector-icons/Feather';
 import { Image } from 'expo-image';
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppHeader, Avatar, IconButton, PrimaryButton } from '@/components/ui';
+import { SwipeCard, type SwipeCardHandle, type SwipeType } from '@/components/swipe-card';
 import { C, R, S } from '@/constants/theme';
-import { api, INTENT_LABEL, photoUrl, type DiscoverCard, type Profile, type SwipeResult } from '@/lib/api';
-import { swipeEvents } from '@/lib/events';
+import { api, ApiError, INTENT_LABEL, photoUrl, type DiscoverCard, type Profile, type SwipeResult } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
+import { discoverRefresh, swipeEvents } from '@/lib/events';
 import { distanceLabel } from '@/lib/format';
+import { getLocationChoice, syncLocation, turnOnLocation } from '@/lib/location';
+import { allowSwipe, showOutOfLikes, showSwipeError } from '@/lib/swipe-limit';
+import { useLikeQuota } from '@/lib/use-like-quota';
 
 export default function DiscoverScreen() {
+  const { session } = useAuth();
+  const userId = session?.userId;
   const [cards, setCards] = useState<DiscoverCard[]>([]);
   const [loading, setLoading] = useState(true);
-  const [photoIdx, setPhotoIdx] = useState(0);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [askLocation, setAskLocation] = useState(false);
+  const [locating, setLocating] = useState(false);
   const [match, setMatch] = useState<{ matchId: string; user: Profile } | null>(null);
 
-  const load = useCallback(() => {
+  const { quota, refresh: refreshQuota, update: updateQuota } = useLikeQuota();
+
+  const topCard = useRef<SwipeCardHandle>(null);
+  // Người đã bỏ qua được phép quay lại, nên chỉ lọc kết quả tải TRƯỚC khi server ghi nhận lượt vuốt.
+  // swipedAt: id → thời điểm (theo clock) server ghi nhận xong; Infinity = đang gửi.
+  const clock = useRef(0);
+  const swipedAt = useRef(new Map<string, number>());
+  const pending = useRef(new Set<Promise<unknown>>());
+  const loadSeq = useRef(0);
+
+  const load = useCallback(async () => {
+    const seq = ++loadSeq.current; // chỉ nhận kết quả của lần tải mới nhất
     setLoading(true);
-    api<DiscoverCard[]>('/discover')
-      .then(setCards)
-      .catch(() => setCards([]))
-      .finally(() => setLoading(false));
+    await Promise.allSettled([...pending.current]); // chờ lượt vuốt đang gửi để danh sách không bị cũ
+    if (seq !== loadSeq.current) return;
+    const startedAt = ++clock.current;
+    const list = await api<DiscoverCard[]>('/discover').catch(() => null);
+    if (seq !== loadSeq.current) return;
+    // Tải lỗi → giữ nguyên thẻ đang có
+    if (list) setCards(list.filter((c) => (swipedAt.current.get(c.id) ?? 0) < startedAt));
+    setLoadFailed(!list);
+    setLoading(false);
   }, []);
 
   useFocusEffect(
@@ -34,112 +59,176 @@ export default function DiscoverScreen() {
   useEffect(
     () =>
       swipeEvents.on((e) => {
+        swipedAt.current.set(e.userId, ++clock.current);
         setCards((cur) => cur.filter((c) => c.id !== e.userId));
-        setPhotoIdx(0);
       }),
     [],
   );
 
-  const card = cards[0];
+  // Đổi bộ lọc / vị trí trong Cài đặt → tải lại và cập nhật lời mời bật vị trí
+  useEffect(
+    () =>
+      discoverRefresh.on(() => {
+        load();
+        if (!userId) return;
+        getLocationChoice(userId)
+          .then((c) => setAskLocation((ask) => ask && c === null))
+          .catch(() => {});
+      }),
+    [userId, load],
+  );
 
-  async function swipe(type: 'like' | 'pass' | 'super') {
-    if (!card) return;
-    setCards((cur) => cur.slice(1));
-    setPhotoIdx(0);
-    try {
-      const res = await api<SwipeResult>('/swipes', { method: 'POST', body: { targetId: card.id, type } });
-      if (res.matched && res.matchId && res.user) setMatch({ matchId: res.matchId, user: res.user });
-    } catch {
-      // TODO: hiển thị lỗi / hoàn tác
+  // Chưa từng hỏi → hiện lời mời bật vị trí
+  useEffect(() => {
+    if (!userId) return;
+    getLocationChoice(userId)
+      .then((choice) => choice === null && setAskLocation(true))
+      .catch(() => {});
+  }, [userId]);
+
+  // Đã bật vị trí → cập nhật khi mở app và mỗi lần quay lại app; chỉ tải lại thẻ nếu đã di chuyển
+  useEffect(() => {
+    if (!userId) return;
+    let active = true;
+    const sync = () =>
+      syncLocation(userId)
+        .then((r) => {
+          if (r === 'updated' && active) void load();
+        })
+        .catch(() => {}); // không lấy được GPS → dùng vị trí cũ
+    void sync();
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') void sync();
+    });
+    return () => {
+      active = false;
+      sub.remove();
+    };
+  }, [userId, load]);
+
+  async function acceptLocation() {
+    if (!userId) return;
+    setLocating(true);
+    await turnOnLocation(userId); // xong sẽ phát discoverRefresh → tải lại thẻ, ẩn lời mời
+    setLocating(false);
+  }
+
+  // Hết lượt thích → thẻ bật về chỗ cũ, vẫn bỏ qua được
+  function canSwipe(type: SwipeType) {
+    if (type !== 'pass' && quota?.remaining === 0) {
+      showOutOfLikes();
+      return false;
     }
+    return allowSwipe();
+  }
+
+  async function swipe(card: DiscoverCard, type: SwipeType) {
+    if (swipedAt.current.get(card.id) === Infinity) return;
+    swipedAt.current.set(card.id, Infinity);
+    const request = api<SwipeResult>('/swipes', { method: 'POST', body: { targetId: card.id, type } });
+    pending.current.add(request);
+    setCards((cur) => cur.filter((c) => c.id !== card.id));
+    try {
+      const res = await request;
+      swipedAt.current.set(card.id, ++clock.current);
+      updateQuota(res.likesLeft);
+      if (res.matched && res.matchId && res.user) setMatch({ matchId: res.matchId, user: res.user });
+    } catch (e) {
+      // Hồ sơ đã bị xoá → bỏ luôn; lỗi khác (mất mạng...) → trả thẻ lại để vuốt lại
+      if (e instanceof ApiError && e.status === 404) {
+        swipedAt.current.set(card.id, ++clock.current);
+      } else {
+        swipedAt.current.delete(card.id);
+        setCards((cur) => [card, ...cur.filter((c) => c.id !== card.id)]);
+        showSwipeError(e);
+        if (e instanceof ApiError && e.status === 403) refreshQuota();
+      }
+    }
+    pending.current.delete(request);
   }
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      {/* TODO: màn hình bộ lọc (tuổi, khoảng cách, giới tính) → PUT /users/me/preferences */}
-      <AppHeader right={<IconButton name="sliders" />} />
+      <AppHeader right={<IconButton name="sliders" onPress={() => router.push('/settings')} />} />
       <Text style={styles.title}>Một chút tình cờ,{'\n'}một người đặc biệt.</Text>
 
+      {askLocation && (
+        <View style={styles.locationAsk}>
+          <Feather name="map-pin" size={18} color={C.primary} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.locationText}>Bật vị trí để gặp những người ở gần bạn.</Text>
+            <View style={styles.locationActions}>
+              <Text style={styles.locationLink} onPress={locating ? undefined : acceptLocation}>
+                {locating ? 'Đang lấy vị trí...' : 'Bật vị trí'}
+              </Text>
+              <Text style={[styles.locationLink, { color: C.textMuted }]} onPress={() => setAskLocation(false)}>
+                Để sau
+              </Text>
+            </View>
+          </View>
+        </View>
+      )}
+
       <View style={styles.cardArea}>
-        {loading ? (
+        {loading && cards.length === 0 ? (
           <ActivityIndicator color={C.primary} />
-        ) : !card ? (
+        ) : cards.length === 0 ? (
           <View style={styles.empty}>
-            <Feather name="coffee" size={32} color={C.primary} />
-            <Text style={styles.emptyText}>Bạn đã xem hết những người quanh đây.{'\n'}Quay lại sau nhé!</Text>
+            <Feather name={loadFailed ? 'wifi-off' : 'coffee'} size={32} color={C.primary} />
+            <Text style={styles.emptyText}>
+              {loadFailed
+                ? 'Không tải được danh sách.\nKiểm tra kết nối mạng rồi thử lại nhé.'
+                : 'Chưa có ai phù hợp với bộ lọc của bạn.\nThử tăng khoảng cách hoặc độ tuổi nhé!'}
+            </Text>
+            {!loadFailed && (
+              <Text style={styles.reload} onPress={() => router.push('/settings')}>
+                Mở rộng bộ lọc
+              </Text>
+            )}
             <Text style={styles.reload} onPress={load}>
               Tải lại
             </Text>
           </View>
         ) : (
-          <Pressable
-            style={styles.card}
-            onPress={() => setPhotoIdx((i) => (card.photos.length ? (i + 1) % card.photos.length : 0))}>
-            <Image source={photoUrl(card.photos[photoIdx])} style={StyleSheet.absoluteFill} contentFit="cover" />
-
-            {/* Thanh tiến trình ảnh */}
-            <View style={styles.progressRow}>
-              {card.photos.map((_, i) => (
-                <View key={i} style={[styles.progress, i === photoIdx && { backgroundColor: C.white }]} />
-              ))}
-            </View>
-
-            {card.online && (
-              <View style={styles.activeChip}>
-                <View style={styles.activeDot} />
-                <Text style={styles.activeText}>Đang hoạt động</Text>
-              </View>
-            )}
-
-            <View style={styles.info}>
-              <View style={styles.compat}>
-                <Feather name="heart" size={11} color={C.white} />
-                <Text style={styles.compatText}>{card.compatibility}% đồng điệu</Text>
-              </View>
-              <View style={styles.nameRow}>
-                <Text style={styles.name}>
-                  {card.name}, {card.age}
-                </Text>
-                {card.verified && (
-                  <View style={styles.verified}>
-                    <Feather name="check" size={12} color={C.white} />
-                  </View>
-                )}
-              </View>
-              <Text style={styles.meta}>
-                {[card.job, distanceLabel(card.distance_km)].filter(Boolean).join(' · ')}
-              </Text>
-              <Pressable
-                style={styles.infoBtn}
-                hitSlop={10}
-                onPress={() => router.push({ pathname: '/user/[id]', params: { id: card.id } })}>
-                <Feather name="chevron-up" size={20} color={C.white} />
-              </Pressable>
-              <View style={styles.tags}>
-                {[...card.interests.slice(0, 2), card.intent ? INTENT_LABEL[card.intent] : null]
-                  .filter(Boolean)
-                  .map((t) => (
-                    <View key={t} style={styles.tag}>
-                      <Text style={styles.tagText}>{t}</Text>
-                    </View>
-                  ))}
-              </View>
-            </View>
-          </Pressable>
+          <View style={styles.stack}>
+            {/* Thẻ kế tiếp nằm sẵn bên dưới; key theo id nên khi lên trên không phải tải lại ảnh */}
+            {cards
+              .slice(0, 2)
+              .reverse()
+              .map((c) => {
+                const isTop = c.id === cards[0].id;
+                return (
+                  <SwipeCard
+                    key={c.id}
+                    ref={isTop ? topCard : undefined}
+                    enabled={isTop}
+                    canSwipe={canSwipe}
+                    onSwiped={(type) => swipe(c, type)}>
+                    <CardContent card={c} />
+                  </SwipeCard>
+                );
+              })}
+          </View>
         )}
       </View>
 
       <View style={styles.actions}>
-        <RoundButton icon="x" size={52} onPress={() => swipe('pass')} />
-        <RoundButton icon="heart" size={72} primary onPress={() => swipe('like')} />
-        <RoundButton icon="star" size={52} onPress={() => swipe('super')} />
+        <RoundButton icon="x" size={52} onPress={() => topCard.current?.flyOut('pass')} />
+        <RoundButton icon="heart" size={72} primary onPress={() => topCard.current?.flyOut('like')} />
+        <RoundButton icon="star" size={52} onPress={() => topCard.current?.flyOut('super')} />
       </View>
-      <Text style={styles.caption}>Chạm một nhịp, mở một kết nối.</Text>
+      <Text style={styles.caption}>
+        {!quota
+          ? 'Chạm một nhịp, mở một kết nối.'
+          : quota.remaining > 0
+            ? `Còn ${quota.remaining}/${quota.limit} lượt thích hôm nay`
+            : 'Hết lượt thích hôm nay. Lượt mới sẽ có lúc 00:00.'}
+      </Text>
 
       <Modal visible={!!match} transparent animationType="fade" onRequestClose={() => setMatch(null)}>
         <View style={styles.modalBg}>
           <View style={styles.modal}>
-            <Avatar uri={match?.user.photos[0]} size={96} ring />
+            <Avatar uri={match?.user.photos[0]} size={96} online={match?.user.online} ring />
             <Text style={styles.modalTitle}>Hai bạn đã tương hợp!</Text>
             <Text style={styles.modalText}>Bạn và {match?.user.name} đã thích nhau. Gửi một lời chào nhé.</Text>
             <PrimaryButton
@@ -157,6 +246,67 @@ export default function DiscoverScreen() {
         </View>
       </Modal>
     </SafeAreaView>
+  );
+}
+
+function CardContent({ card }: { card: DiscoverCard }) {
+  const [photoIdx, setPhotoIdx] = useState(0);
+
+  return (
+    <Pressable
+      style={styles.card}
+      onPress={() => setPhotoIdx((i) => (card.photos.length ? (i + 1) % card.photos.length : 0))}>
+      <Image source={photoUrl(card.photos[photoIdx])} style={StyleSheet.absoluteFill} contentFit="cover" />
+
+      {/* Thanh tiến trình ảnh */}
+      <View style={styles.progressRow}>
+        {card.photos.map((_, i) => (
+          <View key={i} style={[styles.progress, i === photoIdx && { backgroundColor: C.white }]} />
+        ))}
+      </View>
+
+      {card.online && (
+        <View style={styles.activeChip}>
+          <View style={styles.activeDot} />
+          <Text style={styles.activeText}>Đang hoạt động</Text>
+        </View>
+      )}
+
+      <View style={styles.info}>
+        <View style={styles.compat}>
+          <Feather name="heart" size={11} color={C.white} />
+          <Text style={styles.compatText}>{card.compatibility}% đồng điệu</Text>
+        </View>
+        <View style={styles.nameRow}>
+          <Text style={styles.name}>
+            {card.name}, {card.age}
+          </Text>
+          {card.verified && (
+            <View style={styles.verified}>
+              <Feather name="check" size={12} color={C.white} />
+            </View>
+          )}
+        </View>
+        <Text style={styles.meta}>
+          {[card.job, distanceLabel(card.distance_km)].filter(Boolean).join(' · ')}
+        </Text>
+        <Pressable
+          style={styles.infoBtn}
+          hitSlop={10}
+          onPress={() => router.push({ pathname: '/user/[id]', params: { id: card.id } })}>
+          <Feather name="chevron-up" size={20} color={C.white} />
+        </Pressable>
+        <View style={styles.tags}>
+          {[...card.interests.slice(0, 2), card.intent ? INTENT_LABEL[card.intent] : null]
+            .filter(Boolean)
+            .map((t) => (
+              <View key={t} style={styles.tag}>
+                <Text style={styles.tagText}>{t}</Text>
+              </View>
+            ))}
+        </View>
+      </View>
+    </Pressable>
   );
 }
 
@@ -197,6 +347,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  locationAsk: {
+    flexDirection: 'row',
+    gap: S.md,
+    marginHorizontal: S.lg,
+    marginTop: S.md,
+    padding: S.md,
+    borderRadius: R.md,
+    backgroundColor: C.primarySoft,
+  },
+  locationText: { fontSize: 13, color: C.text },
+  locationActions: { flexDirection: 'row', gap: S.xl },
+  locationLink: { color: C.primaryDark, fontWeight: '600', paddingTop: S.sm },
+  stack: { flex: 1 },
   container: { flex: 1, backgroundColor: C.bg },
   title: { fontSize: 24, fontWeight: '700', color: C.text, paddingHorizontal: S.lg, marginTop: S.lg, lineHeight: 30 },
   cardArea: { flex: 1, padding: S.lg, justifyContent: 'center' },

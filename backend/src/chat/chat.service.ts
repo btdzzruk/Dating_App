@@ -1,6 +1,6 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
-import { PUBLIC_PROFILE_COLUMNS } from '../users/users.service.js';
+import { ONLINE_SQL, PUBLIC_PROFILE_COLUMNS } from '../users/users.service.js';
 
 export interface Message {
   id: string;
@@ -46,6 +46,15 @@ export class ChatService {
        WHERE (m.user_a = $1 OR m.user_b = $1) AND m.unmatched_at IS NULL
        ORDER BY COALESCE(last.created_at, m.created_at) DESC`,
       [userId],
+    );
+  }
+
+  /** Trạng thái của người kia. Thời điểm hoạt động cụ thể chỉ người đang tương hợp mới xem được. */
+  async presence(userId: string, matchId: string) {
+    const otherId = await this.assertMember(userId, matchId);
+    return this.db.one<{ userId: string; online: boolean; last_active: string }>(
+      `SELECT u.id AS "userId", ${ONLINE_SQL} AS online, u.last_active FROM users u WHERE u.id = $1`,
+      [otherId],
     );
   }
 

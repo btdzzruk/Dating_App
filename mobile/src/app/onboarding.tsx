@@ -4,6 +4,7 @@ import { Link, router } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { JobSelect } from '@/components/job-select';
 import { Checkbox, Pill, PrimaryButton } from '@/components/ui';
 import { C, R, S } from '@/constants/theme';
 import { api, INTENT_LABEL, INTERESTS, uploadPhoto } from '@/lib/api';
@@ -61,16 +62,15 @@ export default function OnboardingScreen() {
           name: name.trim(),
           birthdate: isoBirthdate,
           gender,
-          job: job.trim() || undefined,
+          job: job || undefined,
           intent,
           interests,
-          city: 'Hồ Chí Minh',
           acceptTerms: true,
         },
       });
       if (photo) {
         // Hồ sơ đã lưu; nếu ảnh lỗi vẫn cho vào app, thêm lại sau trong "Chỉnh sửa hồ sơ"
-        await uploadPhoto(photo.uri, photo.mimeType).catch((e) =>
+        await uploadPhoto(photo.uri).catch((e) =>
           Alert.alert('Chưa tải được ảnh', `${(e as Error).message}. Bạn có thể thêm ảnh sau trong Hồ sơ.`),
         );
       }
@@ -120,7 +120,7 @@ export default function OnboardingScreen() {
         </View>
 
         <Text style={styles.label}>Nghề nghiệp</Text>
-        <TextInput style={styles.input} value={job} onChangeText={setJob} placeholder="Designer" />
+        <JobSelect value={job} onChange={setJob} />
 
         <Text style={styles.label}>Bạn đang tìm kiếm</Text>
         <View style={styles.row}>

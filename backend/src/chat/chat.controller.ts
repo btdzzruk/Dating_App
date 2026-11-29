@@ -20,6 +20,11 @@ export class ChatController {
     return this.chat.listMatches(userId);
   }
 
+  @Get(':id/presence')
+  presence(@CurrentUser() userId: string, @Param('id', ParseUUIDPipe) matchId: string) {
+    return this.chat.presence(userId, matchId);
+  }
+
   @Get(':id/messages')
   messages(
     @CurrentUser() userId: string,

@@ -14,7 +14,7 @@ import { getSocket } from '@/lib/socket';
 export default function VerifyScreen() {
   const [state, setState] = useState<VerificationState | null>(null);
   const [pose, setPose] = useState<Pose | null>(null);
-  const [selfie, setSelfie] = useState<{ uri: string; mimeType: string } | null>(null);
+  const [selfie, setSelfie] = useState<{ uri: string } | null>(null);
   const [sending, setSending] = useState(false);
 
   const load = useCallback(() => {
@@ -55,14 +55,14 @@ export default function VerifyScreen() {
       quality: 0.7,
     });
     const a = res.canceled ? null : res.assets[0];
-    if (a) setSelfie({ uri: a.uri, mimeType: a.mimeType === 'image/png' ? 'image/png' : 'image/jpeg' });
+    if (a) setSelfie({ uri: a.uri });
   }
 
   async function send() {
     if (!selfie || !pose) return;
     setSending(true);
     try {
-      setState(await submitSelfie(selfie.uri, selfie.mimeType, pose.id));
+      setState(await submitSelfie(selfie.uri, pose.id));
       setSelfie(null);
     } catch (e) {
       Alert.alert('Chưa gửi được', (e as Error).message);

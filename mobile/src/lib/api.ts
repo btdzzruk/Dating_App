@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import { File } from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
@@ -117,9 +118,36 @@ export interface MatchItem {
 
 export interface SwipeResult {
   matched: boolean;
+  /** Lượt thích còn lại hôm nay, chỉ có khi lượt này tốn một lượt. */
+  likesLeft?: number;
   matchId?: string;
   user?: Profile;
 }
+
+export interface LikeQuota {
+  limit: number;
+  remaining: number;
+  resetsInSec: number;
+}
+
+export interface Presence {
+  userId: string;
+  online: boolean;
+  last_active: string;
+}
+
+interface NotificationBase {
+  id: string;
+  read: boolean;
+  created_at: string;
+}
+
+export type NotificationItem = NotificationBase &
+  (
+    | { type: 'like'; user_id: string; name: string; online: boolean; photo: string | null }
+    | { type: 'match'; user_id: string; name: string; online: boolean; photo: string | null; match_id: string }
+    | { type: 'verification'; verification_status: 'approved' | 'rejected'; reject_reason: string | null }
+  );
 
 export const INTENT_LABEL: Record<string, string> = {
   serious: 'Nghiêm túc',
@@ -136,12 +164,19 @@ export function photoUrl(url?: string | null): string | undefined {
   return url.startsWith('/') ? `${API_URL}${url}` : url;
 }
 
+/**
+ * Ảnh trên máy → phần file của FormData. fetch mặc định của Expo KHÔNG nhận kiểu {uri, name, type}
+ * của React Native (báo "Unsupported FormDataPart implementation"), phải dùng File của expo-file-system.
+ */
+async function filePart(uri: string): Promise<Blob> {
+  if (Platform.OS === 'web') return (await fetch(uri)).blob();
+  return new File(uri);
+}
+
 /** Upload một ảnh (multipart), trả về hồ sơ mới. */
-export async function uploadPhoto(uri: string, mimeType = 'image/jpeg'): Promise<Me> {
+export async function uploadPhoto(uri: string): Promise<Me> {
   const form = new FormData();
-  const ext = mimeType.split('/')[1] ?? 'jpg';
-  // React Native nhận object {uri, name, type} thay cho Blob
-  form.append('photo', { uri, name: `photo.${ext}`, type: mimeType } as unknown as Blob);
+  form.append('photo', await filePart(uri));
   const res = await fetch(`${API_URL}/users/me/photos`, {
     method: 'POST',
     headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
@@ -205,9 +240,9 @@ export interface VerificationState {
 }
 
 /** Gửi selfie xác minh (multipart: selfie + pose). */
-export async function submitSelfie(uri: string, mimeType: string, poseId: string): Promise<VerificationState> {
+export async function submitSelfie(uri: string, poseId: string): Promise<VerificationState> {
   const form = new FormData();
-  form.append('selfie', { uri, name: mimeType === 'image/png' ? 'selfie.png' : 'selfie.jpg', type: mimeType } as unknown as Blob);
+  form.append('selfie', await filePart(uri));
   form.append('pose', poseId);
   const res = await fetch(`${API_URL}/verification`, {
     method: 'POST',

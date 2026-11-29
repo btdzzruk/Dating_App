@@ -1,9 +1,13 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { ChatGateway } from '../chat/chat.gateway.js';
 import { DatabaseService } from '../database/database.service.js';
+import { addNotification } from '../notifications/notifications.service.js';
 import { PUBLIC_PROFILE_COLUMNS } from '../users/users.service.js';
+import { dailyLikeQuota, takeDailyLike } from './daily-likes.js';
 
 export type SwipeType = 'like' | 'pass' | 'super';
+
+const PROFILE_GONE = 'Hồ sơ này không còn nữa';
 
 @Injectable()
 export class MatchingService {
@@ -15,11 +19,37 @@ export class MatchingService {
   /**
    * Ghi nhận một lượt vuốt. Nếu là like và người kia đã like mình trước đó → tạo match,
    * báo realtime cho cả hai. Nếu chỉ là like một chiều → báo "like:new" cho người nhận.
+   * likesLeft chỉ có khi lượt này tốn một lượt thích trong ngày.
    */
   async swipe(userId: string, targetId: string, type: SwipeType) {
     if (userId === targetId) throw new BadRequestException();
 
+    let likesLeft: number | undefined;
     const matchId = await this.db.tx(async (c) => {
+      // Người kia có thể vừa xoá tài khoản, chặn hoặc huỷ tương hợp trong lúc hồ sơ còn mở trên máy mình.
+      // Đã huỷ tương hợp thì không tương hợp lại được. Trả lỗi giống nhau để không lộ lý do.
+      const target = await c.query(
+        `SELECT 1 FROM users u
+         WHERE u.id = $2
+           AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.from_id = $1 AND b.to_id = $2)
+                                                    OR (b.from_id = $2 AND b.to_id = $1))
+           AND NOT EXISTS (SELECT 1 FROM matches m
+                           WHERE m.user_a = LEAST($1::uuid, $2::uuid) AND m.user_b = GREATEST($1::uuid, $2::uuid)
+                             AND m.unmatched_at IS NOT NULL)
+         FOR KEY SHARE OF u`,
+        [userId, targetId],
+      );
+      if (!target.rowCount) throw new NotFoundException(PROFILE_GONE);
+
+      // Gửi lại lượt thích cũ (vd. thử lại sau khi mất mạng) thì không tốn thêm lượt
+      if (type !== 'pass') {
+        const liked = await c.query(
+          `SELECT 1 FROM swipes WHERE from_id = $1 AND to_id = $2 AND type IN ('like', 'super')`,
+          [userId, targetId],
+        );
+        if (!liked.rowCount) likesLeft = await takeDailyLike(c, userId);
+      }
+
       await c.query(
         `INSERT INTO swipes (from_id, to_id, type) VALUES ($1, $2, $3)
          ON CONFLICT (from_id, to_id) DO UPDATE SET type = $3, created_at = now()`,
@@ -34,15 +64,23 @@ export class MatchingService {
         `SELECT 1 FROM swipes WHERE from_id = $2 AND to_id = $1 AND type IN ('like', 'super')`,
         [userId, targetId],
       );
-      if (!mutual.rowCount) return null;
+      if (!mutual.rowCount) {
+        await addNotification(c, targetId, { type: 'like', payload: { userId } });
+        return null;
+      }
 
       const res = await c.query<{ id: string }>(
         `INSERT INTO matches (user_a, user_b) VALUES (LEAST($1::uuid, $2::uuid), GREATEST($1::uuid, $2::uuid))
-         ON CONFLICT (user_a, user_b) DO UPDATE SET unmatched_at = NULL, created_at = now()
+         ON CONFLICT (user_a, user_b) DO UPDATE SET created_at = now() WHERE matches.unmatched_at IS NULL
          RETURNING id`,
         [userId, targetId],
       );
-      return res.rows[0].id;
+      // Match bị huỷ đúng lúc đang xử lý → không có dòng nào trả về, huỷ luôn lượt vuốt này
+      if (!res.rowCount) throw new NotFoundException(PROFILE_GONE);
+      const id = res.rows[0].id;
+      // Người vừa vuốt thấy kết quả ngay trên màn hình, chỉ cần báo cho người kia
+      await addNotification(c, targetId, { type: 'match', payload: { userId, matchId: id } });
+      return id;
     });
 
     if (matchId) {
@@ -50,12 +88,16 @@ export class MatchingService {
       this.gateway.emitToUser(targetId, 'match:new', { matchId, user: me });
       this.gateway.emitToUser(userId, 'match:new', { matchId, user: them });
       // TODO: push notification "Bạn có một tương hợp mới"
-      return { matched: true, matchId, user: them };
+      return { matched: true, matchId, user: them, likesLeft };
     }
     if (type !== 'pass') {
       this.gateway.emitToUser(targetId, 'like:new', { fromId: userId });
     }
-    return { matched: false };
+    return { matched: false, likesLeft };
+  }
+
+  quota(userId: string) {
+    return dailyLikeQuota(this.db, userId);
   }
 
   /** Màn hình "Lượt thích": những người đã thích mình mà mình chưa phản hồi. */

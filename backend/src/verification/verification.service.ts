@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service.js';
+import { addNotification } from '../notifications/notifications.service.js';
 import { privatePath, removePrivate, savePrivate } from '../users/photo-storage.js';
 
 /** Các tư thế ngẫu nhiên — chống dùng ảnh có sẵn trên mạng. */
@@ -118,6 +119,7 @@ export class VerificationService {
       if (!v) return null;
       if (approve) await c.query(`UPDATE users SET verified = TRUE WHERE id = $1`, [v.user_id]);
       await c.query(`UPDATE verifications SET selfie_file = NULL WHERE id = $1`, [id]);
+      await addNotification(c, v.user_id, { type: 'verification', payload: { verificationId: id } });
       return v;
     });
     if (!row) throw new NotFoundException('Yêu cầu không tồn tại hoặc đã được duyệt');

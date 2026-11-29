@@ -13,6 +13,15 @@ export function getSocket() {
   return socket;
 }
 
+/** Tạm ngắt khi app chạy nền. Giữ nguyên socket nên các màn đang lắng nghe không phải đăng ký lại. */
+export function pauseSocket() {
+  socket?.disconnect();
+}
+
+export function resumeSocket() {
+  socket?.connect();
+}
+
 export function disconnectSocket() {
   socket?.disconnect();
   socket = null;

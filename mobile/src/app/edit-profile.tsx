@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { JobSelect } from '@/components/job-select';
 import { Pill, PrimaryButton, ScreenHeader } from '@/components/ui';
 import { C, R, S } from '@/constants/theme';
 import { api, INTENT_LABEL, INTERESTS, photoUrl, uploadPhoto, type Me } from '@/lib/api';
@@ -41,7 +42,7 @@ export default function EditProfileScreen() {
     if (!picked) return;
     setUploading(true);
     try {
-      setMe(await uploadPhoto(picked.uri, picked.mimeType));
+      setMe(await uploadPhoto(picked.uri));
     } catch (e) {
       Alert.alert('Tải ảnh thất bại', (e as Error).message);
     } finally {
@@ -134,7 +135,10 @@ export default function EditProfileScreen() {
         <Field label="Tên" value={name} onChangeText={setName} maxLength={50} />
         <Field label="Giới thiệu" value={bio} onChangeText={setBio} maxLength={500} multiline placeholder="Một chút về bạn..." />
         <Text style={styles.counter}>{bio.length}/500</Text>
-        <Field label="Nghề nghiệp" value={job} onChangeText={setJob} maxLength={100} placeholder="Designer" />
+        <View style={{ gap: 6 }}>
+          <Text style={styles.label}>Nghề nghiệp</Text>
+          <JobSelect value={job} onChange={setJob} />
+        </View>
         <Field label="Thành phố" value={city} onChangeText={setCity} maxLength={100} placeholder="Hồ Chí Minh" />
 
         <Text style={styles.label}>Bạn đang tìm kiếm</Text>

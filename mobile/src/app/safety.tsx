@@ -20,7 +20,7 @@ export default function SafetyScreen() {
   useFocusEffect(load);
 
   function unblock(u: BlockedUser) {
-    Alert.alert(`Bỏ chặn ${u.name ?? 'người này'}?`, 'Hai bạn có thể thấy nhau trong Khám phá trở lại.', [
+    Alert.alert(`Bỏ chặn ${u.name ?? 'người này'}?`, 'Hai bạn có thể thấy nhau trong Khám phá trở lại, trừ khi đã từng tương hợp.', [
       { text: 'Huỷ', style: 'cancel' },
       {
         text: 'Bỏ chặn',
