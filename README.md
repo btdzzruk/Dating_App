@@ -35,6 +35,9 @@ npx expo start         # quét QR bằng app Expo Go trên điện thoại
 nếu không được, tạo `mobile/.env` với `EXPO_PUBLIC_API_URL=http://<IP-máy-tính>:3000`.
 Windows có thể cần cho phép Node.js qua Firewall.
 
+Không dùng Expo Go: mở `http://<IP-máy-tính>:8081` bằng trình duyệt trên điện thoại (chung Wi-Fi, cả hai server đang chạy).
+Trên web, các hộp thoại `Alert` không hiện (đăng xuất, thêm ảnh, menu ⋮, báo lỗi gửi tin).
+
 **Tài khoản demo:** SĐT `0900000000`, OTP `123456` (ở môi trường dev mọi số đều nhận OTP `123456`, mã được in ra log backend).
 
 Thử luồng match: tab **Lượt thích** → bấm ❤ trên Ngọc / Hà / Mai / An → tương hợp → mở chat.
@@ -65,7 +68,7 @@ Muốn thử chat realtime 2 phía: đăng nhập tài khoản thứ hai (vd `09
 | GET | `/likes?sort=nearby\|recent` | Ai đã thích tôi |
 | POST | `/likes/seen` | Đánh dấu đã xem |
 | GET | `/matches` | Danh sách match + tin cuối + số chưa đọc |
-| GET / POST | `/matches/:id/messages` | Lịch sử / gửi tin (REST fallback) |
+| GET / POST | `/matches/:id/messages` | Lịch sử (30 tin mỗi trang, `?before=<id tin cũ nhất đang có>` để lấy trang cũ hơn) / gửi tin (REST fallback) |
 | GET | `/matches/:id/presence` | `{ userId, online, last_active }` của người kia |
 | POST | `/matches/:id/read` | Đánh dấu đã đọc |
 | DELETE | `/matches/:id` | Huỷ tương hợp (vĩnh viễn, hai người không thể tương hợp lại) |
@@ -77,8 +80,8 @@ Mọi route trừ `/auth/*` cần header `Authorization: Bearer <token>`.
 
 ### WebSocket (Socket.IO, cùng cổng 3000)
 
-Kết nối với `auth: { token }`. Client gửi `message:send {matchId, content}` (có ack), `message:read {matchId}`.
-Server đẩy `message:new`, `message:read`, `match:new`, `like:new`, `match:removed`, `presence {userId, online, last_active}`, `verification:updated`.
+Kết nối với `auth: { token }`. Client gửi `message:send {matchId, content}` (có ack), `message:read {matchId}`, `typing {matchId}` (không có ack, mỗi kết nối tối đa 1 lần/giây).
+Server đẩy `message:new`, `message:read`, `typing {matchId, userId}`, `match:new`, `like:new`, `match:removed`, `presence {userId, online, last_active}`, `verification:updated`.
 
 ## Duyệt xác minh selfie
 

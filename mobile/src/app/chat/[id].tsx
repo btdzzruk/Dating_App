@@ -1,16 +1,18 @@
 import Feather from '@expo/vector-icons/Feather';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Avatar } from '@/components/ui';
 import { C, R, S } from '@/constants/theme';
 import { api, ApiError, type Message } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { presenceLabel } from '@/lib/format';
+import { addMessage, EMPTY_HISTORY, mergeLatest, prependOlder } from '@/lib/messages';
 import { confirmBlock as askBlock, report as askReport } from '@/lib/safety';
 import { getSocket } from '@/lib/socket';
 import { usePresence } from '@/lib/use-presence';
+import { useTyping } from '@/lib/use-typing';
 
 export default function ChatScreen() {
   const {
@@ -21,7 +23,11 @@ export default function ChatScreen() {
   } = useLocalSearchParams<{ id: string; userId?: string; name?: string; photo?: string }>();
   const { session } = useAuth();
   const { presence, now } = usePresence(matchId);
-  const [messages, setMessages] = useState<Message[]>([]);
+  const { otherTyping, notifyTyping, resetTyping } = useTyping(matchId, session?.userId);
+  const [history, setHistory] = useState(EMPTY_HISTORY);
+  const [older, setOlder] = useState<'idle' | 'loading' | 'error'>('idle');
+  const { messages, hasMore } = history;
+  const newestFirst = useMemo(() => [...messages].reverse(), [messages]);
   const [text, setText] = useState('');
   const listRef = useRef<FlatList<Message>>(null);
   const closed = useRef(false);
@@ -36,14 +42,7 @@ export default function ChatScreen() {
     const s = getSocket();
     const load = () => {
       api<Message[]>(`/matches/${matchId}/messages`)
-        .then((list) =>
-          // Giữ lại tin vừa đến qua socket trong lúc đang tải
-          setMessages((cur) => {
-            const ids = new Set(list.map((m) => m.id));
-            const last = list.at(-1)?.created_at ?? '';
-            return [...list, ...cur.filter((m) => !ids.has(m.id) && m.created_at > last)];
-          }),
-        )
+        .then((list) => setHistory((cur) => mergeLatest(cur, list)))
         .catch((e) => {
           if (e instanceof ApiError && e.status === 403) closeChat('Cuộc trò chuyện này không còn khả dụng.');
         });
@@ -54,12 +53,15 @@ export default function ChatScreen() {
 
     const onNew = ({ message }: { message: Message }) => {
       if (message.match_id !== matchId) return;
-      setMessages((cur) => (cur.some((m) => m.id === message.id) ? cur : [...cur, message]));
+      setHistory((cur) => addMessage(cur, message));
       if (message.sender_id !== session?.userId) s?.emit('message:read', { matchId });
     };
     const onRead = (e: { matchId: string }) => {
       if (e.matchId !== matchId) return;
-      setMessages((cur) => cur.map((m) => (m.read_at ? m : { ...m, read_at: new Date().toISOString() })));
+      setHistory((cur) => ({
+        ...cur,
+        messages: cur.messages.map((m) => (m.read_at ? m : { ...m, read_at: new Date().toISOString() })),
+      }));
     };
     const onRemoved = (e: { matchId: string }) => {
       if (e.matchId === matchId) closeChat('Cuộc trò chuyện này đã kết thúc.');
@@ -75,12 +77,28 @@ export default function ChatScreen() {
     };
   }, [matchId, session?.userId, closeChat]);
 
-  const append = (m: Message) => setMessages((cur) => (cur.some((x) => x.id === m.id) ? cur : [...cur, m]));
+  function loadOlder() {
+    const oldest = messages[0];
+    if (!oldest || !hasMore || older === 'loading') return;
+    setOlder('loading');
+    api<Message[]>(`/matches/${matchId}/messages?before=${oldest.id}`)
+      .then((page) => {
+        setHistory((cur) => prependOlder(cur, oldest.id, page));
+        setOlder('idle');
+      })
+      .catch(() => setOlder('error')); // chờ người dùng bấm thử lại, không tự gọi liên tục
+  }
+
+  const append = (m: Message) => {
+    setHistory((cur) => addMessage(cur, m));
+    listRef.current?.scrollToOffset({ offset: 0, animated: true }); // đang đọc tin cũ thì quay về tin vừa gửi
+  };
 
   function send() {
     const content = text.trim();
     if (!content) return;
     setText('');
+    resetTyping();
     const s = getSocket();
     if (s?.connected) {
       s.timeout(10000).emit(
@@ -104,6 +122,11 @@ export default function ChatScreen() {
           Alert.alert('Chưa gửi được', (e as Error).message);
         });
     }
+  }
+
+  function changeText(value: string) {
+    setText(value);
+    if (value.trim()) notifyTyping();
   }
 
   const leave = () => {
@@ -154,11 +177,13 @@ export default function ChatScreen() {
             <Text style={styles.headerName} numberOfLines={1}>
               {name}
             </Text>
-            {presence && (
+            {otherTyping ? (
+              <Text style={[styles.headerStatus, { color: C.primary }]}>Đang nhập...</Text>
+            ) : presence ? (
               <Text style={[styles.headerStatus, presence.online && { color: C.online }]}>
                 {presenceLabel(presence, now)}
               </Text>
-            )}
+            ) : null}
           </View>
         </Pressable>
         {otherId ? (
@@ -171,10 +196,23 @@ export default function ChatScreen() {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <FlatList
           ref={listRef}
-          data={messages}
+          data={newestFirst}
+          inverted
           keyExtractor={(m) => m.id}
           contentContainerStyle={{ padding: S.lg, gap: S.sm }}
-          onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
+          // Đang đọc tin cũ mà có tin mới thì giữ nguyên chỗ đọc; đang ở cuối thì cuộn theo tin mới
+          maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 80 }}
+          onEndReached={() => older === 'idle' && loadOlder()}
+          onEndReachedThreshold={0.5}
+          ListFooterComponent={
+            older === 'loading' ? (
+              <ActivityIndicator color={C.primary} style={styles.older} />
+            ) : older === 'error' ? (
+              <Pressable onPress={loadOlder} hitSlop={8} style={styles.older}>
+                <Text style={styles.olderRetry}>Không tải được tin cũ. Bấm để thử lại</Text>
+              </Pressable>
+            ) : undefined
+          }
           ListEmptyComponent={
             <Text style={styles.empty}>Hai bạn đã tương hợp. Gửi một lời chào thật dễ thương nhé!</Text>
           }
@@ -198,7 +236,7 @@ export default function ChatScreen() {
             placeholder="Nhắn một lời chào..."
             placeholderTextColor={C.textMuted}
             value={text}
-            onChangeText={setText}
+            onChangeText={changeText}
             onSubmitEditing={send}
             returnKeyType="send"
             maxLength={2000}
@@ -230,6 +268,8 @@ const styles = StyleSheet.create({
   mine: { alignSelf: 'flex-end', backgroundColor: C.primary, borderBottomRightRadius: 4 },
   theirs: { alignSelf: 'flex-start', backgroundColor: C.card, borderBottomLeftRadius: 4 },
   status: { alignSelf: 'flex-end', fontSize: 10, color: C.textMuted, marginTop: 2 },
+  older: { paddingVertical: S.md, alignSelf: 'center' },
+  olderRetry: { fontSize: 13, color: C.primary },
   empty: { textAlign: 'center', color: C.textMuted, marginTop: S.xxl, paddingHorizontal: S.xl },
   inputRow: { flexDirection: 'row', alignItems: 'center', gap: S.sm, padding: S.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.border },
   input: { flex: 1, backgroundColor: C.card, borderRadius: R.pill, paddingHorizontal: S.lg, paddingVertical: 10, fontSize: 15, color: C.text },

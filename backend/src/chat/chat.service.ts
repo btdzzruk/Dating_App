@@ -58,12 +58,18 @@ export class ChatService {
     );
   }
 
+  /**
+   * Một trang tin nhắn, cũ → mới. `before` là id tin cũ nhất đang có. Dùng id chứ không dùng thời gian:
+   * created_at chính xác tới micro giây nhưng ra JSON chỉ còn mili giây, so sánh lại sẽ sót tin.
+   */
   async listMessages(userId: string, matchId: string, before?: string, limit = 30) {
     await this.assertMember(userId, matchId);
     const rows = await this.db.query<Message>(
       `SELECT * FROM messages
-       WHERE match_id = $1 AND ($2::timestamptz IS NULL OR created_at < $2)
-       ORDER BY created_at DESC LIMIT $3`,
+       WHERE match_id = $1
+         AND ($2::uuid IS NULL
+              OR (created_at, id) < (SELECT c.created_at, c.id FROM messages c WHERE c.id = $2 AND c.match_id = $1))
+       ORDER BY created_at DESC, id DESC LIMIT $3`,
       [matchId, before ?? null, limit],
     );
     return rows.reverse();

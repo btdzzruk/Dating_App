@@ -16,6 +16,7 @@ import type { JwtPayload } from '../auth/auth.guard.js';
 import { ChatService } from './chat.service.js';
 import { PresenceService, type PresenceChange } from './presence.service.js';
 
+const TYPING_MIN_GAP_MS = 1000; // app gửi 3 giây một lần, dày hơn thì bỏ qua để không dồn truy vấn database
 const HEARTBEAT_MS = 60_000; // phải ngắn hơn khoảng hết hạn trong ONLINE_SQL
 
 const sendSchema = z.object({ matchId: z.uuid(), content: z.string().trim().min(1).max(2000) });
@@ -28,6 +29,7 @@ const room = (userId: string) => `user:${userId}`;
  * Sự kiện server → client:
  *   message:new   { message }
  *   message:read  { matchId, readerId }
+ *   typing        { matchId, userId } (người kia đang nhập, tự hết hạn trong app)
  *   match:new     { matchId, user }
  *   like:new      { fromId }
  *   match:removed { matchId }
@@ -105,6 +107,24 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
       return { ok: true };
     } catch {
       return { error: 'forbidden' };
+    }
+  }
+
+  /** Không có ack và không lưu lại: lỡ một lần cũng không sao. */
+  @SubscribeMessage('typing')
+  async onTyping(@ConnectedSocket() client: Socket, @MessageBody() body: unknown) {
+    const parsed = matchIdSchema.safeParse(body);
+    const userId = client.data.userId as string | undefined;
+    if (!parsed.success || !userId) return;
+    const now = Date.now();
+    if (now - (client.data.typingAt ?? 0) < TYPING_MIN_GAP_MS) return;
+    client.data.typingAt = now;
+    const { matchId } = parsed.data;
+    try {
+      const otherId = await this.chat.assertMember(userId, matchId);
+      this.emitToUser(otherId, 'typing', { matchId, userId });
+    } catch {
+      // Không thuộc cuộc trò chuyện (hoặc database lỗi) → không báo gì
     }
   }
 

@@ -12,6 +12,11 @@ function resolveApiUrl() {
   if (process.env.EXPO_PUBLIC_API_URL) return process.env.EXPO_PUBLIC_API_URL;
   const host = Constants.expoConfig?.hostUri?.split(':')[0];
   if (host && Platform.OS !== 'web') return `http://${host}:3000`;
+  // Web: backend cùng máy với trang đang mở, để điện thoại mở http://<IP-máy>:8081 cũng gọi đúng.
+  // Lúc render trên server chưa có window → dùng localhost bên dưới, trình duyệt sẽ tự tính lại.
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.hostname) {
+    return `http://${window.location.hostname}:3000`;
+  }
   if (Platform.OS === 'android') return 'http://10.0.2.2:3000';
   return 'http://localhost:3000';
 }

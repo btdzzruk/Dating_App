@@ -29,7 +29,7 @@ export class ChatController {
   messages(
     @CurrentUser() userId: string,
     @Param('id', ParseUUIDPipe) matchId: string,
-    @Query('before') before?: string,
+    @Query('before', new ParseUUIDPipe({ optional: true })) before?: string,
   ) {
     return this.chat.listMessages(userId, matchId, before);
   }
