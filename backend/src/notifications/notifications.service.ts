@@ -23,12 +23,12 @@ export async function addNotification(c: PoolClient, userId: string, n: NewNotif
 }
 
 /**
- * Chỉ các thông báo còn ý nghĩa: ẩn khi người kia đã xoá tài khoản / bị chặn, match đã huỷ,
+ * Chỉ các thông báo còn ý nghĩa: ẩn khi người kia đã xoá tài khoản / bị khoá / bị chặn, match đã huỷ,
  * hoặc lượt thích đã rút lại hay mình đã phản hồi (giống màn Lượt thích).
  */
 const VISIBLE = `
   FROM notifications n
-  LEFT JOIN users u ON u.id = (n.payload->>'userId')::uuid
+  LEFT JOIN users u ON u.id = (n.payload->>'userId')::uuid AND u.locked_at IS NULL
   LEFT JOIN matches m ON m.id = (n.payload->>'matchId')::uuid AND m.unmatched_at IS NULL
   LEFT JOIN verifications v ON v.id = (n.payload->>'verificationId')::uuid
   WHERE n.user_id = $1

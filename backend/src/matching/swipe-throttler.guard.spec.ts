@@ -4,6 +4,7 @@ import { Test } from '@nestjs/testing';
 import { ThrottlerModule } from '@nestjs/throttler';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
+import { LocksService } from '../auth/locks.service.js';
 import { MatchingController } from './matching.controller.js';
 import { MatchingService } from './matching.service.js';
 import { SWIPE_THROTTLE } from './swipe-throttler.guard.js';
@@ -21,7 +22,10 @@ describe('Giới hạn vuốt nhanh', () => {
     const mod = await Test.createTestingModule({
       imports: [JwtModule.register({ global: true, secret: 'test' }), ThrottlerModule.forRoot(SWIPE_THROTTLE)],
       controllers: [MatchingController],
-      providers: [{ provide: MatchingService, useValue: matching }],
+      providers: [
+        { provide: MatchingService, useValue: matching },
+        { provide: LocksService, useValue: { messageFor: () => null } },
+      ],
     }).compile();
     app = mod.createNestApplication();
     await app.init();

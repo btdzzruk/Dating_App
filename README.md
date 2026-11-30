@@ -4,6 +4,7 @@
 Dating_App/
 ├── mobile/    Expo (React Native) + TypeScript + Expo Router
 ├── backend/   NestJS 12 + Socket.IO + PostgreSQL/PostGIS (pg)
+├── share/     Chia sẻ app ra Internet bằng link tạm
 └── docker-compose.yml   (tuỳ chọn: Postgres/Redis local)
 ```
 
@@ -38,10 +39,34 @@ Windows có thể cần cho phép Node.js qua Firewall.
 Không dùng Expo Go: mở `http://<IP-máy-tính>:8081` bằng trình duyệt trên điện thoại (chung Wi-Fi, cả hai server đang chạy).
 Trên web, các hộp thoại `Alert` không hiện (đăng xuất, thêm ảnh, menu ⋮, báo lỗi gửi tin).
 
+Nếu đã đặt `TEST_LOGINS` trong `backend/.env` thì chỉ các số trong đó đăng nhập được, bằng mã riêng (OTP `123456` bị tắt ở mọi nơi, kể cả Expo Go). Muốn dùng lại OTP chung khi dev thì xoá dòng đó, khởi động lại backend và không mở link chia sẻ.
+
 **Tài khoản demo:** SĐT `0900000000`, OTP `123456` (ở môi trường dev mọi số đều nhận OTP `123456`, mã được in ra log backend).
 
 Thử luồng match: tab **Lượt thích** → bấm ❤ trên Ngọc / Hà / Mai / An → tương hợp → mở chat.
 Muốn thử chat realtime 2 phía: đăng nhập tài khoản thứ hai (vd `0900000007` = Vy) trên máy/trình duyệt khác.
+
+## Chia sẻ từ xa (không cần Expo Go, không cần chung Wi-Fi)
+
+Chuẩn bị một lần:
+
+1. Trong `backend/.env`, đặt `TEST_LOGINS=số:mã,số:mã` (mã 6 số, mỗi số một mã khác nhau). Nhập sai 5 lần thì số đó bị khoá 15 phút.
+2. Tải `cloudflared-windows-amd64.exe` từ https://github.com/cloudflare/cloudflared/releases, so mã SHA-256 với trang đó, rồi lưu thành `share/bin/cloudflared.exe`.
+
+Mỗi lần chạy (hai cửa sổ terminal, giữ cả hai mở):
+
+```bash
+cd backend && npm run build && npm run start:prod
+```
+
+```bash
+cd mobile && npx expo export --platform web   # chỉ cần chạy lại khi sửa code mobile
+cd .. && node share/start.mjs                 # in ra link https://....trycloudflare.com
+```
+
+- Link đổi sau mỗi lần chạy và chỉ hoạt động khi máy tính bật. Đây là link để thử, Cloudflare không cam kết luôn chạy. Gặp lỗi 429 thì chờ một lúc rồi thử lại.
+- Link đi qua `share/start.mjs`, chỉ cho qua các đường dẫn app cần. Không mở được `/admin` qua link.
+- Không tạo link thẳng tới cổng 3000, vì như vậy sẽ đưa cả `/admin` ra Internet.
 
 ## API
 
@@ -76,17 +101,27 @@ Muốn thử chat realtime 2 phía: đăng nhập tài khoản thứ hai (vd `09
 | GET | `/notifications/unread` | `{ count }` số thông báo chưa đọc |
 | POST | `/notifications/read` | Đánh dấu đã đọc tất cả |
 
-Mọi route trừ `/auth/*` cần header `Authorization: Bearer <token>`.
+Mọi route trừ `/auth/*` cần header `Authorization: Bearer <token>`. Tài khoản bị khoá nhận 401 kèm `code: "ACCOUNT_LOCKED"`, và 403 khi đăng nhập.
 
 ### WebSocket (Socket.IO, cùng cổng 3000)
 
 Kết nối với `auth: { token }`. Client gửi `message:send {matchId, content}` (có ack), `message:read {matchId}`, `typing {matchId}` (không có ack, mỗi kết nối tối đa 1 lần/giây).
-Server đẩy `message:new`, `message:read`, `typing {matchId, userId}`, `match:new`, `like:new`, `match:removed`, `presence {userId, online, last_active}`, `verification:updated`.
+Server đẩy `message:new`, `message:read`, `typing {matchId, userId}`, `match:new`, `like:new`, `match:removed`, `presence {userId, online, last_active}`, `verification:updated`, `account:locked {message}` (sau đó server ngắt kết nối).
 
-## Duyệt xác minh selfie
+## Trang quản trị
 
 Mở **http://localhost:3000/admin** (hoặc `http://<IP-máy>:3000/admin` trên điện thoại). Đăng nhập: user `admin`, mật khẩu là dòng `ADMIN_PASSWORD` trong `backend/.env` (để trống = tắt trang admin).
+
+### Duyệt xác minh selfie
+
 So khuôn mặt + tư thế trong selfie với ảnh hồ sơ → **Duyệt** (tích xanh) hoặc **Từ chối** kèm lý do. Selfie lưu ở `backend/private-uploads/` (không công khai) và bị xoá ngay sau khi duyệt.
+
+### Xử lý báo cáo
+
+- Tab **Báo cáo**: gộp theo người bị báo cáo, ai bị nhiều người báo cáo nhất thì lên đầu. Chọn **Bỏ qua báo cáo**, hoặc chọn lý do rồi **Khoá tài khoản**. Trang này không hiện nội dung tin nhắn.
+- Khoá có hiệu lực ngay: người đó bị đăng xuất trên mọi thiết bị, thấy lý do (không biết ai báo cáo) và không đăng nhập lại hay tự xoá tài khoản được. Hồ sơ, lượt thích và cuộc trò chuyện của họ bị ẩn với người khác.
+- Tab **Đã khoá** → **Mở khoá**: không có gì bị xoá nên tương hợp và tin nhắn trở lại như cũ.
+- Danh sách khoá được giữ trong RAM. Sau `db:seed` hoặc sửa thẳng trong database thì phải khởi động lại backend.
 
 ## Việc tiếp theo (TODO trong code)
 
@@ -95,4 +130,4 @@ So khuôn mặt + tư thế trong selfie với ảnh hồ sơ → **Duyệt** (t
 - Điều khoản & Chính sách (`mobile/src/constants/legal.ts`) là **bản nháp** — cần luật sư rà soát, điền email/pháp nhân thật
 - Push notification (expo-notifications / FCM) khi có tin nhắn, match mới lúc offline
 - Xác minh selfie tự động bằng AI so khuôn mặt (AWS Rekognition / Azure Face) thay cho duyệt tay; huỷ tích xanh khi đổi ảnh hồ sơ
-- Redis: lưu OTP, presence, bộ đếm chống vuốt nhanh, Socket.IO adapter khi chạy nhiều instance
+- Redis: lưu OTP, danh sách tài khoản bị khoá, presence, bộ đếm chống vuốt nhanh, Socket.IO adapter khi chạy nhiều instance

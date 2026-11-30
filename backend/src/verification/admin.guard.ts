@@ -1,6 +1,7 @@
 import {
   CanActivate,
   ExecutionContext,
+  ForbiddenException,
   Injectable,
   ServiceUnavailableException,
   UnauthorizedException,
@@ -24,7 +25,15 @@ export class AdminGuard implements CanActivate {
     if (!password) throw new ServiceUnavailableException('Trang admin đang tắt (chưa đặt ADMIN_PASSWORD)');
 
     const http = ctx.switchToHttp();
-    const header: string = http.getRequest().headers.authorization ?? '';
+    const req = http.getRequest();
+    // Trình duyệt tự gửi kèm mật khẩu Basic, kể cả khi trang web khác gửi form tới đây (CSRF). Form không gửi
+    // được JSON, còn fetch JSON từ trang khác thì CORS chặn, nên bắt buộc JSON cho mọi thao tác thay đổi dữ liệu
+    const isRead = req.method === 'GET' || req.method === 'HEAD';
+    if (!isRead && !/^application\/json\s*(;|$)/i.test(req.headers['content-type'] ?? '')) {
+      throw new ForbiddenException('Yêu cầu không hợp lệ');
+    }
+
+    const header: string = req.headers.authorization ?? '';
     const [type, encoded] = header.split(' ');
     if (type === 'Basic' && encoded) {
       const given = Buffer.from(encoded, 'base64').toString('utf8');

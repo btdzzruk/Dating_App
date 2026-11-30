@@ -13,6 +13,7 @@ import {
 import type { Server, Socket } from 'socket.io';
 import { z } from 'zod';
 import type { JwtPayload } from '../auth/auth.guard.js';
+import { LocksService } from '../auth/locks.service.js';
 import { ChatService } from './chat.service.js';
 import { PresenceService, type PresenceChange } from './presence.service.js';
 
@@ -33,6 +34,7 @@ const room = (userId: string) => `user:${userId}`;
  *   match:new     { matchId, user }
  *   like:new      { fromId }
  *   match:removed { matchId }
+ *   account:locked { message } (ngay sau đó server ngắt kết nối)
  *   presence      { userId, online, last_active } (chỉ gửi cho người đang tương hợp)
  */
 @WebSocketGateway({ cors: { origin: '*' } })
@@ -45,6 +47,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
     private readonly jwt: JwtService,
     private readonly chat: ChatService,
     private readonly presence: PresenceService,
+    private readonly locks: LocksService,
   ) {}
 
   afterInit() {
@@ -59,8 +62,11 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
     try {
       const token = client.handshake.auth?.token as string | undefined;
       const payload = await this.jwt.verifyAsync<JwtPayload>(token ?? '');
-      client.data.userId = payload.sub;
       await client.join(room(payload.sub));
+      // Kiểm tra sau khi vào room: bị khoá đúng lúc này thì hoặc dòng dưới chặn, hoặc kickLocked ngắt.
+      // Chỉ gán userId khi đã qua kiểm tra, vì các sự kiện khác dựa vào nó
+      if (this.locks.messageFor(payload.sub)) throw new Error('locked');
+      client.data.userId = payload.sub;
     } catch {
       client.disconnect(true);
       return;
@@ -126,6 +132,12 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
     } catch {
       // Không thuộc cuộc trò chuyện (hoặc database lỗi) → không báo gì
     }
+  }
+
+  /** Báo lý do rồi ngắt mọi thiết bị của người vừa bị khoá. */
+  kickLocked(userId: string, message: string) {
+    this.emitToUser(userId, 'account:locked', { message });
+    this.server.in(room(userId)).disconnectSockets(true);
   }
 
   emitToUser(userId: string, event: string, payload: unknown) {

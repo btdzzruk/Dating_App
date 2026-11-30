@@ -12,9 +12,10 @@ function resolveApiUrl() {
   if (process.env.EXPO_PUBLIC_API_URL) return process.env.EXPO_PUBLIC_API_URL;
   const host = Constants.expoConfig?.hostUri?.split(':')[0];
   if (host && Platform.OS !== 'web') return `http://${host}:3000`;
-  // Web: backend cùng máy với trang đang mở, để điện thoại mở http://<IP-máy>:8081 cũng gọi đúng.
-  // Lúc render trên server chưa có window → dùng localhost bên dưới, trình duyệt sẽ tự tính lại.
   if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.hostname) {
+    // Bản build: API chung địa chỉ với trang (share/start.mjs chuyển tiếp tới backend)
+    if (!__DEV__) return window.location.origin;
+    // Dev: backend cùng máy với trang đang mở, để điện thoại mở http://<IP-máy>:8081 cũng gọi đúng
     return `http://${window.location.hostname}:3000`;
   }
   if (Platform.OS === 'android') return 'http://10.0.2.2:3000';
@@ -43,12 +44,13 @@ export const tokenStore = {
 
 // ---------- HTTP ----------
 let authToken: string | null = null;
-let onUnauthorized: (() => void) | null = null;
+let onUnauthorized: ((lockedMessage?: string) => void) | null = null;
 
 export function setAuthToken(token: string | null) {
   authToken = token;
 }
-export function setUnauthorizedHandler(fn: () => void) {
+/** lockedMessage chỉ có khi tài khoản bị khoá, còn hết phiên thì không. */
+export function setUnauthorizedHandler(fn: (lockedMessage?: string) => void) {
   onUnauthorized = fn;
 }
 
@@ -61,6 +63,15 @@ export class ApiError extends Error {
   }
 }
 
+/** Đọc nội dung lỗi. Gặp 401 thì đăng xuất luôn. */
+async function readError(res: Response): Promise<{ message?: unknown }> {
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    onUnauthorized?.(data.code === 'ACCOUNT_LOCKED' && typeof data.message === 'string' ? data.message : undefined);
+  }
+  return data;
+}
+
 export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
   const res = await fetch(`${API_URL}${path}`, {
     method: init.method ?? 'GET',
@@ -70,9 +81,8 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
     },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
   });
-  if (res.status === 401) onUnauthorized?.();
   if (!res.ok) {
-    const data = await res.json().catch(() => ({}));
+    const data = await readError(res);
     throw new ApiError(res.status, typeof data.message === 'string' ? data.message : `Lỗi ${res.status}`);
   }
   return res.json() as Promise<T>;
@@ -187,9 +197,8 @@ export async function uploadPhoto(uri: string): Promise<Me> {
     headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
     body: form,
   });
-  if (res.status === 401) onUnauthorized?.();
   if (!res.ok) {
-    const data = await res.json().catch(() => ({}));
+    const data = await readError(res);
     const msg = res.status === 413 ? 'Ảnh quá lớn (tối đa 8MB)' : typeof data.message === 'string' ? data.message : `Lỗi ${res.status}`;
     throw new ApiError(res.status, msg);
   }
@@ -254,9 +263,8 @@ export async function submitSelfie(uri: string, poseId: string): Promise<Verific
     headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
     body: form,
   });
-  if (res.status === 401) onUnauthorized?.();
   if (!res.ok) {
-    const data = await res.json().catch(() => ({}));
+    const data = await readError(res);
     throw new ApiError(res.status, typeof data.message === 'string' ? data.message : `Lỗi ${res.status}`);
   }
   return res.json() as Promise<VerificationState>;

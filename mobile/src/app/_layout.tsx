@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import Stack from 'expo-router/stack';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
@@ -10,11 +11,18 @@ import { AuthProvider, useAuth } from '@/lib/auth';
 SplashScreen.preventAutoHideAsync();
 
 function RootStack() {
-  const { loading } = useAuth();
+  const { loading, session, lockedMessage } = useAuth();
 
   useEffect(() => {
     if (!loading) SplashScreen.hideAsync();
   }, [loading]);
+
+  // Chỉ các tab mới tự về màn đăng nhập, nên đang ở màn khác (vd. chat) thì phải tự chuyển
+  useEffect(() => {
+    if (loading || session || !lockedMessage) return;
+    if (router.canDismiss()) router.dismissAll();
+    router.replace('/login');
+  }, [loading, session, lockedMessage]);
 
   if (loading) return null;
 

@@ -8,7 +8,7 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 
 export default function LoginScreen() {
-  const { session, signIn } = useAuth();
+  const { session, signIn, lockedMessage } = useAuth();
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
   const [step, setStep] = useState<'phone' | 'otp'>('phone');
@@ -53,12 +53,14 @@ export default function LoginScreen() {
         <Text style={styles.logo}>mơ.</Text>
         <Text style={styles.title}>Một chút tình cờ,{'\n'}một người đặc biệt.</Text>
 
+        {lockedMessage && !error && <Text style={styles.error}>{lockedMessage}</Text>}
+
         {step === 'phone' ? (
           <>
             <Text style={styles.label}>Số điện thoại</Text>
             <TextInput
               style={styles.input}
-              placeholder="0900000000"
+              placeholder="09xxxxxxxx"
               keyboardType="phone-pad"
               value={phone}
               onChangeText={setPhone}

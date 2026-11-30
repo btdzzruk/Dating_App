@@ -11,6 +11,8 @@ interface Session {
 interface AuthState {
   session: Session | null;
   loading: boolean;
+  /** Lý do tài khoản bị khoá, hiện ở màn đăng nhập. */
+  lockedMessage: string | null;
   signIn: (s: Session) => Promise<void>;
   signOut: () => Promise<void>;
 }
@@ -20,18 +22,33 @@ const AuthContext = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
-
-  const apply = useCallback((s: Session | null) => {
-    setAuthToken(s?.token ?? null);
-    if (s) connectSocket(s.token);
-    else disconnectSocket();
-    setSession(s);
-  }, []);
+  const [lockedMessage, setLockedMessage] = useState<string | null>(null);
 
   const signOut = useCallback(async () => {
     await tokenStore.clear();
-    apply(null);
-  }, [apply]);
+    setAuthToken(null);
+    disconnectSocket();
+    setSession(null);
+  }, []);
+
+  const lockOut = useCallback(
+    (message: string) => {
+      setLockedMessage(message);
+      void signOut();
+    },
+    [signOut],
+  );
+
+  const apply = useCallback(
+    (s: Session) => {
+      setLockedMessage(null);
+      setAuthToken(s.token);
+      // Bị khoá khi đang mở app. Nếu lúc đó không có kết nối thì lần gọi API tiếp theo sẽ báo
+      connectSocket(s.token).on('account:locked', (e: { message: string }) => lockOut(e.message));
+      setSession(s);
+    },
+    [lockOut],
+  );
 
   const signIn = useCallback(
     async (s: Session) => {
@@ -42,13 +59,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    setUnauthorizedHandler(() => void signOut());
+    setUnauthorizedHandler((message) => (message ? lockOut(message) : void signOut()));
     tokenStore
       .get()
-      .then((raw) => apply(raw ? (JSON.parse(raw) as Session) : null))
-      .catch(() => apply(null))
+      .then((raw) => {
+        if (raw) apply(JSON.parse(raw) as Session);
+      })
+      .catch(() => {}) // không đọc được phiên cũ → coi như chưa đăng nhập
       .finally(() => setLoading(false));
-  }, [apply, signOut]);
+  }, [apply, lockOut, signOut]);
 
   // Rời app → ngắt kết nối để người khác thấy mình offline ngay. Bỏ qua 'inactive' (iOS: kéo Trung tâm
   // thông báo, có cuộc gọi...) vì người dùng chưa thật sự rời app.
@@ -60,7 +79,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => sub.remove();
   }, []);
 
-  const value = useMemo(() => ({ session, loading, signIn, signOut }), [session, loading, signIn, signOut]);
+  const value = useMemo(
+    () => ({ session, loading, lockedMessage, signIn, signOut }),
+    [session, loading, lockedMessage, signIn, signOut],
+  );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

@@ -26,11 +26,11 @@ export class MatchingService {
 
     let likesLeft: number | undefined;
     const matchId = await this.db.tx(async (c) => {
-      // Người kia có thể vừa xoá tài khoản, chặn hoặc huỷ tương hợp trong lúc hồ sơ còn mở trên máy mình.
+      // Người kia có thể vừa xoá tài khoản, bị khoá, chặn hoặc huỷ tương hợp trong lúc hồ sơ còn mở trên máy mình.
       // Đã huỷ tương hợp thì không tương hợp lại được. Trả lỗi giống nhau để không lộ lý do.
       const target = await c.query(
         `SELECT 1 FROM users u
-         WHERE u.id = $2
+         WHERE u.id = $2 AND u.locked_at IS NULL
            AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.from_id = $1 AND b.to_id = $2)
                                                     OR (b.from_id = $2 AND b.to_id = $1))
            AND NOT EXISTS (SELECT 1 FROM matches m
@@ -110,7 +110,7 @@ export class MatchingService {
        FROM swipes s
        JOIN users u ON u.id = s.from_id
        JOIN users me ON me.id = $1
-       WHERE s.to_id = $1 AND s.type IN ('like', 'super')
+       WHERE s.to_id = $1 AND s.type IN ('like', 'super') AND u.locked_at IS NULL
          AND NOT EXISTS (SELECT 1 FROM swipes mine WHERE mine.from_id = $1 AND mine.to_id = s.from_id)
          AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.from_id = $1 AND b.to_id = u.id) OR (b.from_id = u.id AND b.to_id = $1))
        ORDER BY ${order}`,

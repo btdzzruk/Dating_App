@@ -130,7 +130,7 @@ export class UsersService {
                 WHERE m.user_a = LEAST($1::uuid, $2::uuid) AND m.user_b = GREATEST($1::uuid, $2::uuid)
                   AND m.unmatched_at IS NULL) AS match_id
        FROM users u, users me
-       WHERE u.id = $2 AND me.id = $1 AND u.id <> me.id AND u.name IS NOT NULL
+       WHERE u.id = $2 AND me.id = $1 AND u.id <> me.id AND u.name IS NOT NULL AND u.locked_at IS NULL
          AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.from_id = $1 AND b.to_id = $2) OR (b.from_id = $2 AND b.to_id = $1))`,
       [viewerId, userId],
     );
@@ -185,6 +185,7 @@ export class UsersService {
        WHERE (mine.type IS NULL OR mine.type = 'pass')
          AND u.name IS NOT NULL
          AND NOT u.hidden
+         AND u.locked_at IS NULL
          AND (me.show_gender IS NULL OR u.gender = ANY(me.show_gender))
          AND date_part('year', age(u.birthdate)) BETWEEN me.age_min AND me.age_max
          AND (me.location IS NULL OR u.location IS NULL OR ST_DWithin(u.location, me.location, me.max_km * 1000))

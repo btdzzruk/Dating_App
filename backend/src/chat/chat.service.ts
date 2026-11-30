@@ -15,15 +15,16 @@ export interface Message {
 export class ChatService {
   constructor(private readonly db: DatabaseService) {}
 
-  /** Trả về id người còn lại trong match, hoặc lỗi nếu user không thuộc match / đã huỷ match. */
+  /** Trả về id người còn lại trong match, hoặc lỗi nếu user không thuộc match / đã huỷ match / người kia bị khoá. */
   async assertMember(userId: string, matchId: string): Promise<string> {
-    const m = await this.db.one<{ user_a: string; user_b: string }>(
-      `SELECT user_a, user_b FROM matches
-       WHERE id = $1 AND unmatched_at IS NULL AND (user_a = $2 OR user_b = $2)`,
+    const m = await this.db.one<{ other_id: string }>(
+      `SELECT o.id AS other_id
+       FROM matches m JOIN users o ON o.id = CASE WHEN m.user_a = $2 THEN m.user_b ELSE m.user_a END
+       WHERE m.id = $1 AND m.unmatched_at IS NULL AND (m.user_a = $2 OR m.user_b = $2) AND o.locked_at IS NULL`,
       [matchId, userId],
     );
     if (!m) throw new ForbiddenException('Không thuộc cuộc trò chuyện này');
-    return m.user_a === userId ? m.user_b : m.user_a;
+    return m.other_id;
   }
 
   /** Danh sách match cho màn hình Trò chuyện (cả "Tương hợp gần đây" và hội thoại). */
@@ -37,7 +38,7 @@ export class ChatService {
        FROM matches m
        CROSS JOIN LATERAL (
          SELECT ${PUBLIC_PROFILE_COLUMNS} FROM users u
-         WHERE u.id = CASE WHEN m.user_a = $1 THEN m.user_b ELSE m.user_a END
+         WHERE u.id = CASE WHEN m.user_a = $1 THEN m.user_b ELSE m.user_a END AND u.locked_at IS NULL
        ) other
        LEFT JOIN LATERAL (
          SELECT id, sender_id, content, created_at FROM messages

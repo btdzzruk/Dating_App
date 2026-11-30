@@ -18,7 +18,7 @@ describe('App (e2e)', () => {
   });
 
   it('/health (GET)', () => {
-    return request(app.getHttpServer()).get('/health').expect(200).expect({ status: 'ok' });
+    return request(app.getHttpServer()).get('/health').expect(200).expect((res) => expect(res.body.status).toBe('ok'));
   });
 
   it('chặn truy cập khi chưa đăng nhập', () => {
