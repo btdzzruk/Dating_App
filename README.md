@@ -132,6 +132,16 @@ Khi người nhận **không mở app** (đóng hẳn hoặc chạy nền), serv
 
 Mở **http://localhost:3000/admin** (hoặc `http://<IP-máy>:3000/admin` trên điện thoại). Đăng nhập: user `admin`, mật khẩu là dòng `ADMIN_PASSWORD` trong `backend/.env` (để trống = tắt trang admin).
 
+### Tổng quan
+
+Các ô số liệu: người dùng, online, đăng ký mới, đã xác minh, tương hợp, tin nhắn, lượt thích hôm nay, báo cáo và selfie đang chờ. Bên dưới là biểu đồ đăng ký 14 ngày (giờ Việt Nam). Bấm vào một ô để mở danh sách tương ứng.
+
+### Người dùng
+
+Tìm theo tên hoặc số điện thoại. Lọc theo: đang online, đã/chưa xác minh, đang bị báo cáo, bị khoá, đang ẩn, chưa tạo xong hồ sơ. Sắp xếp theo mới đăng ký, hoạt động gần đây, bị báo cáo nhiều hoặc tên. Mỗi trang 30 người, bấm **Tải thêm** để xem tiếp.
+
+Với từng người: số tương hợp, lượt được thích, số tin đã gửi (không xem được nội dung). Admin có thể **khoá / mở khoá** trực tiếp, không cần chờ ai báo cáo. Bấm **Chi tiết** để xem bio, ảnh, và **xoá ảnh vi phạm**.
+
 ### Duyệt xác minh selfie
 
 So khuôn mặt + tư thế trong selfie với ảnh hồ sơ → **Duyệt** (tích xanh) hoặc **Từ chối** kèm lý do. Selfie lưu ở `backend/private-uploads/` (không công khai) và bị xoá ngay sau khi duyệt.

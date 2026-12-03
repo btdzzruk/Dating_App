@@ -2,6 +2,21 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { LocksService } from '../auth/locks.service.js';
 import { ChatGateway } from '../chat/chat.gateway.js';
 import { DatabaseService } from '../database/database.service.js';
+import { ONLINE_SQL, UsersService } from '../users/users.service.js';
+
+const VN_TZ = 'Asia/Ho_Chi_Minh';
+const PAGE_SIZE = 30;
+
+export const USER_FILTERS = ['all', 'verified', 'unverified', 'locked', 'hidden', 'incomplete', 'reported', 'online'] as const;
+export const USER_SORTS = ['recent', 'active', 'reported', 'name'] as const;
+type UserFilter = (typeof USER_FILTERS)[number];
+type UserSort = (typeof USER_SORTS)[number];
+export interface UserQuery {
+  q?: string;
+  filter: UserFilter;
+  sort: UserSort;
+  offset: number;
+}
 
 /** Thông tin chung của một người trên trang admin (alias bảng users phải là u). */
 const ADMIN_USER_COLUMNS = `
@@ -15,6 +30,7 @@ export class ModerationService {
     private readonly db: DatabaseService,
     private readonly locks: LocksService,
     private readonly gateway: ChatGateway,
+    private readonly userService: UsersService,
   ) {}
 
   /**
@@ -38,6 +54,92 @@ export class ModerationService {
        ORDER BY o.reporters DESC, o.first_at ASC
        LIMIT 100`,
     );
+  }
+
+  /** Số liệu cho tab Tổng quan. "Hôm nay" tính theo giờ Việt Nam. */
+  async stats() {
+    const today = `(date_trunc('day', now() AT TIME ZONE '${VN_TZ}') AT TIME ZONE '${VN_TZ}')`;
+    const totals = await this.db.one(
+      `SELECT
+         (SELECT count(*)::int FROM users) AS users,
+         (SELECT count(*)::int FROM users WHERE created_at >= ${today}) AS new_today,
+         (SELECT count(*)::int FROM users WHERE created_at >= now() - interval '7 days') AS new_7d,
+         (SELECT count(*)::int FROM users u WHERE ${ONLINE_SQL}) AS online,
+         (SELECT count(*)::int FROM users WHERE last_active >= now() - interval '24 hours') AS active_24h,
+         (SELECT count(*)::int FROM users WHERE verified) AS verified,
+         (SELECT count(*)::int FROM users WHERE locked_at IS NOT NULL) AS locked,
+         (SELECT count(*)::int FROM users WHERE hidden) AS hidden,
+         (SELECT count(*)::int FROM users WHERE name IS NULL) AS incomplete,
+         (SELECT count(*)::int FROM matches WHERE unmatched_at IS NULL) AS matches,
+         (SELECT count(*)::int FROM matches WHERE created_at >= now() - interval '7 days') AS matches_7d,
+         (SELECT count(*)::int FROM messages WHERE created_at >= ${today}) AS messages_today,
+         (SELECT count(*)::int FROM messages WHERE created_at >= now() - interval '7 days') AS messages_7d,
+         (SELECT count(*)::int FROM swipes WHERE type IN ('like', 'super') AND created_at >= ${today}) AS likes_today,
+         (SELECT count(DISTINCT to_id)::int FROM reports WHERE status = 'open') AS reported_users,
+         (SELECT count(*)::int FROM verifications WHERE status = 'pending') AS pending_verifications`,
+    );
+    const signups = await this.db.query(
+      `SELECT to_char(d, 'DD/MM') AS day,
+              (SELECT count(*)::int FROM users
+               WHERE (created_at AT TIME ZONE '${VN_TZ}')::date = d::date) AS count
+       FROM generate_series((now() AT TIME ZONE '${VN_TZ}')::date - 13, (now() AT TIME ZONE '${VN_TZ}')::date, interval '1 day') d
+       ORDER BY d`,
+    );
+    return { ...totals, signups };
+  }
+
+  /** Danh sách mọi người dùng cho tab Người dùng, mỗi lần một trang. */
+  async users({ q, filter, sort, offset }: UserQuery) {
+    const where: string[] = [];
+    const params: unknown[] = [];
+    const search = q?.trim();
+    if (search) {
+      // Tìm theo tên (không phân biệt hoa thường) hoặc một phần số điện thoại. Ký tự % _ gõ vào được tìm đúng như chữ
+      params.push(`%${search.replace(/[\\%_]/g, (c) => '\\' + c)}%`);
+      where.push(`(u.name ILIKE $${params.length} OR u.phone LIKE $${params.length})`);
+    }
+    const FILTERS: Record<UserFilter, string | null> = {
+      all: null,
+      verified: 'u.verified',
+      unverified: 'NOT u.verified',
+      locked: 'u.locked_at IS NOT NULL',
+      hidden: 'u.hidden',
+      incomplete: 'u.name IS NULL',
+      reported: `EXISTS (SELECT 1 FROM reports r WHERE r.to_id = u.id AND r.status = 'open')`,
+      online: ONLINE_SQL,
+    };
+    const cond = FILTERS[filter];
+    if (cond) where.push(cond);
+    const ORDER: Record<UserSort, string> = {
+      recent: 'u.created_at DESC',
+      active: 'u.last_active DESC',
+      reported: 'open_reporters DESC, u.created_at DESC',
+      name: 'u.name ASC NULLS LAST',
+    };
+    params.push(PAGE_SIZE + 1, offset);
+    const rows = await this.db.query(
+      `SELECT ${ADMIN_USER_COLUMNS}, u.gender, u.hidden, u.last_active, u.locked_at, u.lock_reason,
+              ${ONLINE_SQL} AS online, (u.name IS NULL) AS incomplete,
+              COALESCE((SELECT json_agg(json_build_object('id', p.id, 'url', p.url) ORDER BY p.position)
+                        FROM photos p WHERE p.user_id = u.id), '[]') AS photo_items,
+              (SELECT count(*)::int FROM matches m
+               WHERE (m.user_a = u.id OR m.user_b = u.id) AND m.unmatched_at IS NULL) AS matches,
+              (SELECT count(*)::int FROM swipes s WHERE s.to_id = u.id AND s.type IN ('like', 'super')) AS likes_received,
+              (SELECT count(*)::int FROM messages x WHERE x.sender_id = u.id) AS messages_sent,
+              (SELECT count(DISTINCT r.from_id)::int FROM reports r WHERE r.to_id = u.id AND r.status = 'open') AS open_reporters
+       FROM users u
+       ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
+       ORDER BY ${ORDER[sort]}
+       LIMIT $${params.length - 1} OFFSET $${params.length}`,
+      params,
+    );
+    return { rows: rows.slice(0, PAGE_SIZE), hasMore: rows.length > PAGE_SIZE };
+  }
+
+  /** Xoá một ảnh vi phạm của người dùng. */
+  async deletePhoto(userId: string, photoId: string) {
+    await this.userService.deletePhoto(userId, photoId);
+    return { ok: true };
   }
 
   lockedUsers() {
