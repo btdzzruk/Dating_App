@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import { setAuthToken, setUnauthorizedHandler, tokenStore } from './api';
+import { registerPush, unregisterPush } from './push';
 import { connectSocket, disconnectSocket, pauseSocket, resumeSocket } from './socket';
 
 interface Session {
@@ -25,6 +26,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [lockedMessage, setLockedMessage] = useState<string | null>(null);
 
   const signOut = useCallback(async () => {
+    // Máy này thôi nhận thông báo của tài khoản. Phải gọi khi còn token
+    await unregisterPush();
     await tokenStore.clear();
     setAuthToken(null);
     disconnectSocket();
@@ -46,6 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Bị khoá khi đang mở app. Nếu lúc đó không có kết nối thì lần gọi API tiếp theo sẽ báo
       connectSocket(s.token).on('account:locked', (e: { message: string }) => lockOut(e.message));
       setSession(s);
+      void registerPush();
     },
     [lockOut],
   );

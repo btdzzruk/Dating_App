@@ -53,6 +53,11 @@ export class AdminController {
   async approve(@Param('id', ParseUUIDPipe) id: string) {
     const r = await this.verification.review(id, true);
     this.gateway.emitToUser(r.userId, 'verification:updated', { status: r.status });
+    this.gateway.pushIfOffline(r.userId, {
+      title: 'Đã xác minh ✔',
+      body: 'Hồ sơ của bạn đã có tích xanh.',
+      data: { type: 'verification' },
+    });
     return r;
   }
 
@@ -63,6 +68,11 @@ export class AdminController {
   ) {
     const r = await this.verification.review(id, false, body.reason);
     this.gateway.emitToUser(r.userId, 'verification:updated', { status: r.status, rejectReason: r.rejectReason });
+    this.gateway.pushIfOffline(r.userId, {
+      title: 'Chưa xác minh được',
+      body: r.rejectReason ?? 'Ảnh selfie chưa khớp yêu cầu. Bạn thử gửi lại nhé.',
+      data: { type: 'verification' },
+    });
     return r;
   }
 }

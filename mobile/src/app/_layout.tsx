@@ -7,6 +7,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { ToastHost } from '@/components/toast';
 import { C } from '@/constants/theme';
 import { AuthProvider, useAuth } from '@/lib/auth';
+import { listenPushTaps } from '@/lib/push';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -23,6 +24,10 @@ function RootStack() {
     if (router.canDismiss()) router.dismissAll();
     router.replace('/login');
   }, [loading, session, lockedMessage]);
+
+  // Bấm thông báo đẩy → mở tin nhắn / Lượt thích / xác minh. Chỉ khi đã đăng nhập và Stack đã hiện
+  const signedIn = !loading && !!session;
+  useEffect(() => (signedIn ? listenPushTaps() : undefined), [signedIn]);
 
   if (loading) return null;
 

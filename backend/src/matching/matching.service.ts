@@ -87,11 +87,25 @@ export class MatchingService {
       const [me, them] = await Promise.all([this.profile(userId), this.profile(targetId)]);
       this.gateway.emitToUser(targetId, 'match:new', { matchId, user: me });
       this.gateway.emitToUser(userId, 'match:new', { matchId, user: them });
-      // TODO: push notification "Bạn có một tương hợp mới"
+      if (me) {
+        const name = me.name as string;
+        const photo = ((me.photos as string[] | undefined) ?? [])[0] ?? null;
+        this.gateway.pushIfOffline(targetId, {
+          title: 'Tương hợp mới 💞',
+          body: `Bạn và ${name} đã thích nhau. Gửi lời chào ngay nhé!`,
+          data: { type: 'match', matchId, userId, name, photo },
+        });
+      }
       return { matched: true, matchId, user: them, likesLeft };
     }
     if (type !== 'pass') {
       this.gateway.emitToUser(targetId, 'like:new', { fromId: userId });
+      // Không nêu tên: người kia xem ai trong tab Lượt thích. Thích lại người đã thích rồi thì không báo nữa
+      if (likesLeft !== undefined) this.gateway.pushIfOffline(targetId, {
+        title: type === 'super' ? 'Có người siêu thích bạn ⭐' : 'Có người vừa thích bạn 💜',
+        body: 'Mở mơ. để xem đó là ai nhé.',
+        data: { type: 'like' },
+      });
     }
     return { matched: false, likesLeft };
   }

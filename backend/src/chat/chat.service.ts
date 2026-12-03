@@ -85,6 +85,15 @@ export class ChatService {
     return { message: message!, recipientId };
   }
 
+  /** Tên + ảnh đại diện để hiện trên thông báo push. */
+  pushProfile(userId: string) {
+    return this.db.one<{ name: string; photo: string | null }>(
+      `SELECT u.name, (SELECT p.url FROM photos p WHERE p.user_id = u.id ORDER BY p.position LIMIT 1) AS photo
+       FROM users u WHERE u.id = $1`,
+      [userId],
+    );
+  }
+
   async markRead(userId: string, matchId: string) {
     const otherId = await this.assertMember(userId, matchId);
     await this.db.query(

@@ -32,6 +32,11 @@ export class PresenceService {
     return this.sync(userId, onChange);
   }
 
+  /** Đang mở app trên ít nhất một thiết bị (app ngắt socket khi chạy nền, nên chạy nền = không online). */
+  isOnline(userId: string) {
+    return this.sockets.has(userId);
+  }
+
   /** Gọi định kỳ: giữ những người đang kết nối luôn "mới" (xem ONLINE_SQL). */
   async heartbeat() {
     const ids = [...this.sockets.keys()];

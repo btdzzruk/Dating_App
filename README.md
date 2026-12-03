@@ -97,6 +97,7 @@ cd .. && node share/start.mjs                 # in ra link https://....trycloudf
 | GET | `/matches/:id/presence` | `{ userId, online, last_active }` của người kia |
 | POST | `/matches/:id/read` | Đánh dấu đã đọc |
 | DELETE | `/matches/:id` | Huỷ tương hợp (vĩnh viễn, hai người không thể tương hợp lại) |
+| PUT / DELETE | `/users/me/push-token` | `{ token, platform: ios\|android }` đăng ký mã push của máy / `{ token }` gỡ khi đăng xuất |
 | GET | `/notifications` | 50 thông báo mới nhất (lượt thích, tương hợp, kết quả xác minh) |
 | GET | `/notifications/unread` | `{ count }` số thông báo chưa đọc |
 | POST | `/notifications/read` | Đánh dấu đã đọc tất cả |
@@ -107,6 +108,25 @@ Mọi route trừ `/auth/*` cần header `Authorization: Bearer <token>`. Tài k
 
 Kết nối với `auth: { token }`. Client gửi `message:send {matchId, content}` (có ack), `message:read {matchId}`, `typing {matchId}` (không có ack, mỗi kết nối tối đa 1 lần/giây).
 Server đẩy `message:new`, `message:read`, `typing {matchId, userId}`, `match:new`, `like:new`, `match:removed`, `presence {userId, online, last_active}`, `verification:updated`, `account:locked {message}` (sau đó server ngắt kết nối).
+
+## Thông báo đẩy (push)
+
+Khi người nhận **không mở app** (đóng hẳn hoặc chạy nền), server gửi push qua Expo Push Service (miễn phí):
+
+- Tin nhắn mới: tên người gửi + 100 ký tự đầu. Bấm vào để mở cuộc trò chuyện.
+- Tương hợp mới: chỉ báo cho người kia, vì người vừa vuốt đã thấy kết quả trên màn hình. Bấm vào để mở chat.
+- Lượt thích / siêu thích mới: không nêu tên. Bấm vào để mở tab Lượt thích.
+- Kết quả xác minh selfie. Bấm vào để mở màn xác minh.
+
+Đang mở app thì không có push, vì màn hình đã cập nhật qua socket. Đăng xuất thì máy đó thôi nhận thông báo của tài khoản.
+
+**Không chạy trong Expo Go trên Android và không chạy trên web.** App vẫn chạy bình thường ở đó, chỉ không có push. Muốn thử push:
+
+1. `cd mobile && npx eas-cli@latest init`: tạo project trên expo.dev (cần tài khoản Expo miễn phí) và ghi `extra.eas.projectId` vào `app.json`.
+2. Android: tạo project Firebase, rồi tải khoá FCM V1 lên bằng `npx eas-cli@latest credentials`. Xem https://docs.expo.dev/push-notifications/fcm-credentials/
+3. iOS: cần tài khoản Apple Developer trả phí. `eas build` sẽ tự tạo khoá push.
+4. `npx eas-cli@latest build --profile development --platform android`, cài bản build lên máy, đăng nhập và cho phép thông báo.
+5. Thoát app trên máy đó rồi nhắn tin cho tài khoản này từ máy khác.
 
 ## Trang quản trị
 
@@ -128,6 +148,6 @@ So khuôn mặt + tư thế trong selfie với ảnh hồ sơ → **Duyệt** (t
 - Gửi SMS OTP thật (eSMS / SpeedSMS / Firebase Auth)
 - Ảnh đang lưu ở `backend/uploads/` (dev) → khi deploy chuyển sang S3/Cloudflare R2 (`backend/src/users/photo-storage.ts`)
 - Điều khoản & Chính sách (`mobile/src/constants/legal.ts`) là **bản nháp** — cần luật sư rà soát, điền email/pháp nhân thật
-- Push notification (expo-notifications / FCM) khi có tin nhắn, match mới lúc offline
+- Push: đọc receipt của Expo (sau khoảng 15 phút) để bỏ mã chết mà ticket chưa báo. Thêm cài đặt tắt từng loại thông báo
 - Xác minh selfie tự động bằng AI so khuôn mặt (AWS Rekognition / Azure Face) thay cho duyệt tay; huỷ tích xanh khi đổi ảnh hồ sơ
 - Redis: lưu OTP, danh sách tài khoản bị khoá, presence, bộ đếm chống vuốt nhanh, Socket.IO adapter khi chạy nhiều instance

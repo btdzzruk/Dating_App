@@ -43,6 +43,7 @@ export class ChatController {
   ) {
     const { message, recipientId } = await this.chat.send(userId, matchId, body.content);
     this.gateway.emitToUser(recipientId, 'message:new', { message });
+    this.gateway.pushMessage(message, recipientId);
     return message;
   }
 

@@ -35,6 +35,12 @@
       ],
       "expo-secure-store",
       [
+        "expo-notifications",
+        {
+          "color": "#D4727A"
+        }
+      ],
+      [
         "expo-location",
         {
           "locationWhenInUsePermission": "mơ. dùng vị trí gần đúng để gợi ý những người ở gần bạn.",
@@ -56,6 +62,12 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "99f3f714-050e-4364-a192-5c7b6fffb874"
+      }
+    },
+    "owner": "dungx"
   }
 }

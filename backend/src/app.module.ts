@@ -7,6 +7,7 @@ import { DatabaseModule } from './database/database.module.js';
 import { MatchingModule } from './matching/matching.module.js';
 import { ModerationModule } from './moderation/moderation.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
+import { PushModule } from './push/push.module.js';
 import { UsersModule } from './users/users.module.js';
 import { VerificationModule } from './verification/verification.module.js';
 
@@ -25,6 +26,7 @@ class HealthController {
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     DatabaseModule,
+    PushModule,
     AuthModule,
     UsersModule,
     ChatModule,

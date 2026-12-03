@@ -14,7 +14,8 @@ import type { Server, Socket } from 'socket.io';
 import { z } from 'zod';
 import type { JwtPayload } from '../auth/auth.guard.js';
 import { LocksService } from '../auth/locks.service.js';
-import { ChatService } from './chat.service.js';
+import { preview, PushService, type PushMessage } from '../push/push.service.js';
+import { ChatService, type Message } from './chat.service.js';
 import { PresenceService, type PresenceChange } from './presence.service.js';
 
 const TYPING_MIN_GAP_MS = 1000; // app gửi 3 giây một lần, dày hơn thì bỏ qua để không dồn truy vấn database
@@ -48,6 +49,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
     private readonly chat: ChatService,
     private readonly presence: PresenceService,
     private readonly locks: LocksService,
+    private readonly push: PushService,
   ) {}
 
   afterInit() {
@@ -95,7 +97,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
       this.emitToUser(recipientId, 'message:new', { message });
       // Đồng bộ các thiết bị khác của người gửi
       client.to(room(client.data.userId)).emit('message:new', { message });
-      // TODO: nếu người nhận offline → gửi push notification qua FCM
+      this.pushMessage(message, recipientId);
       return { message };
     } catch (err) {
       this.logger.warn(`message:send thất bại: ${(err as Error).message}`);
@@ -138,6 +140,30 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
   kickLocked(userId: string, message: string) {
     this.emitToUser(userId, 'account:locked', { message });
     this.server.in(room(userId)).disconnectSockets(true);
+  }
+
+  /**
+   * Push chỉ khi người nhận không mở app: đang mở thì đã thấy qua socket rồi.
+   * Chạy nền, không chờ: push chậm hay lỗi không làm chậm hành động chính.
+   */
+  pushIfOffline(userId: string, msg: PushMessage) {
+    if (!this.presence.isOnline(userId)) void this.push.send(userId, msg);
+  }
+
+  /** Báo tin nhắn mới: tên người gửi + đoạn đầu nội dung. */
+  pushMessage(message: Message, recipientId: string) {
+    if (this.presence.isOnline(recipientId)) return;
+    this.chat
+      .pushProfile(message.sender_id)
+      .then((sender) => {
+        if (!sender) return;
+        return this.push.send(recipientId, {
+          title: sender.name,
+          body: preview(message.content),
+          data: { type: 'message', matchId: message.match_id, userId: message.sender_id, ...sender },
+        });
+      })
+      .catch((e: Error) => this.logger.warn(`Không gửi được push tin nhắn: ${e.message}`));
   }
 
   emitToUser(userId: string, event: string, payload: unknown) {
